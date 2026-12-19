@@ -108,18 +108,42 @@
 
   function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 
-  /* ---- face shape from the outline the landmarks give ---- */
+  /* ---- face shape from the outline the landmarks give ----
+     Five classes, each scored from the same ratios; the winner is only reported
+     with confidence when it beats the runner-up by a clear margin, because the
+     geometry of a phone photo genuinely blurs oval, round and square. */
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+
   function faceShape(f) {
-    const ratio = f.faceH / (f.cheekW || 1);       // long faces run over 1.4
-    const jaw = f.jawW / (f.cheekW || 1);          // square jaws sit near 0.9
-    const fore = f.foreW / (f.cheekW || 1);        // hearts are wide at the brow
-    const chin = f.chinW / (f.jawW || 1);          // narrow chins taper
-    let shape = 'oval';
-    if (ratio >= 1.44) shape = 'long';
-    else if (fore >= 0.97 && jaw <= 0.79) shape = 'heart';
-    else if (jaw >= 0.90) shape = 'square';
-    else if (ratio <= 1.24 && jaw >= 0.80 && chin >= 0.52) shape = 'round';
-    return { shape: shape, ratio: ratio, jaw: jaw, fore: fore, chin: chin };
+    const ratio = f.faceH / (f.cheekW || 1);      // length against width
+    const jaw = f.jawW / (f.cheekW || 1);         // a wide jaw reads square
+    const brow = f.browW / (f.cheekW || 1);       // a wide brow over a narrow jaw reads heart
+    const chin = f.chinW / (f.jawW || 1);
+
+    /* Distance from each class boundary, in the units that actually separate
+       them on real photos: length against width first, jaw against cheek second.
+       Everything inside the oval band scores low on purpose: on a phone photo
+       oval, round and square overlap so heavily that claiming one is a guess. */
+    const d = {
+      oblong: (ratio - 1.30) / 0.10,
+      round: (1.10 - ratio) / 0.10,
+      square: (jaw - 0.85) / 0.05,
+      heart: (brow - 0.75) / 0.04
+    };
+    /* the strongest positive distance wins; oval is the absence of all four */
+    let best = 'oval', bestD = 0;
+    Object.keys(d).forEach(function (k) { if (d[k] > bestD) { bestD = d[k]; best = k; } });
+    const second = Math.max.apply(null, Object.keys(d).map(function (k) { return k === best ? -1 : d[k]; }));
+    const top = best === 'oval' ? 0 : bestD;
+    /* how far past its boundary the winner is, against how far the runner-up is behind it */
+    const margin = top - Math.max(0, second);
+    const conf = clamp01(top / 1.6) * clamp01(0.35 + margin / 1.2) * 0.9;
+
+    return {
+      shape: best, confidence: Math.round(conf * 100) / 100,
+      runnerUp: best === 'oval' ? null : 'oval', distances: d,
+      ratio: ratio, jaw: jaw, fore: brow, chin: chin
+    };
   }
 
   /* ---- the hair itself: one connected region on the head, then length and texture ---- */
@@ -305,16 +329,35 @@
     };
   }
 
+  /* ---- hair type: four classes scored from the mask and the strand statistics ---- */
   function hairType(t, h) {
     const rag = (h && h.ragged) || 1;
+    const area = (h && h.area) || 0;
+    const rel = (h && h.relEar) || 0;
+    /* no usable texture: fall back to the outline alone and say so with low confidence */
     if (!t || !t.ok) {
-      if (!h || !h.ok) return null;
-      return rag >= 2.4 ? 'curly' : 'straight';
+      if (!h || !h.ok) return { type: null, confidence: 0 };
+      return rag >= 2.4 ? { type: 'curly', confidence: 0.25 } : { type: 'straight', confidence: 0.25 };
     }
-    if (rag >= 2.6 || (t.strongShare >= 0.34 && t.edgeShare >= 0.14)) return 'coily';
-    if (rag >= 1.9 || t.edgeShare >= 0.12) return 'curly';
-    if (rag >= 1.55 || t.coherence <= 0.40) return 'wavy';
-    return 'straight';
+    /* a short crop gives the texture measure very little to work with */
+    const thin = area < 0.30 || rel < -0.05;
+    const coh = t.coherence, strong = t.strongShare, edge = t.edgeShare;
+    const scores = {
+      coily: 0.42 * clamp01((rag - 2.10) / 0.90) + 0.32 * clamp01((strong - 0.30) / 0.20) + 0.26 * clamp01((edge - 0.10) / 0.12),
+      curly: 0.40 * clamp01((rag - 1.80) / 0.80) + 0.30 * clamp01((edge - 0.08) / 0.10) + 0.30 * clamp01((0.55 - coh) / 0.30),
+      wavy:  0.45 * clamp01((1 - Math.abs(rag - 1.85) / 0.55)) + 0.30 * clamp01((0.62 - coh) / 0.30) + 0.25 * clamp01((edge - 0.02) / 0.10),
+      straight: 0.55 * clamp01((1.75 - rag) / 0.45) + 0.45 * clamp01((coh - 0.45) / 0.35)
+    };
+    let best = null, second = null;
+    Object.keys(scores).forEach(function (k) {
+      const v = scores[k];
+      if (!best || v > scores[best]) { second = best; best = k; }
+      else if (!second || v > scores[second]) second = k;
+    });
+    const top = scores[best], next = scores[second] || 0;
+    let conf = clamp01((top - next) / 0.28) * clamp01(top / 0.55);
+    if (thin) conf = Math.min(conf, 0.30);   // too little hair in frame to be sure
+    return { type: best, confidence: Math.round(conf * 100) / 100, runnerUp: second, scores: scores };
   }
 
   /* small picture for the screen: the photo with the hair area marked */
@@ -367,8 +410,10 @@
       faceH_: faceH,
       cheekW: headW,
       jawW: dist(P(172), P(397)),
+      browW: dist(P(103), P(332)),
       foreW: dist(P(103), P(332)),
-      chinW: dist(P(175), P(199))
+      templeW: dist(P(127), P(356)),
+      chinW: dist(P(148), P(377))
     };
     const shape = faceShape(f);
 
@@ -394,12 +439,16 @@
     return {
       ok: true,
       face: shape.shape,
+      faceConfidence: shape.confidence,
+      faceRunnerUp: shape.runnerUp,
       len: lengthOf(hair),
-      hair: type,
+      hair: type ? type.type : null,
+      hairConfidence: type ? type.confidence : 0,
+      hairRunnerUp: type && type.runnerUp ? type.runnerUp : null,
       coverage: cov,
       preview: preview(img, maskCanvas, size),
       metrics: {
-        face: shape, hair: hair, texture: tex,
+        face: shape, hair: hair, texture: tex, type: type,
         eye: { x: (P(33).x + P(263).x) / 2, y: (P(33).y + P(263).y) / 2 }
       }
     };
