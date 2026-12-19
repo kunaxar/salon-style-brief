@@ -61,88 +61,20 @@
     }
 
     /* ---- automatic placement from face landmarks ---- */
-    const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
-    const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
-    let landmarkerPromise = null;
-
-    function getLandmarker() {
-      if (landmarkerPromise) return landmarkerPromise;
-      landmarkerPromise = (async function () {
-        const vision = await import(CDN);
-        const fileset = await vision.FilesetResolver.forVisionTasks(CDN + '/wasm');
-        return await vision.FaceLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: MODEL, delegate: 'CPU' },
-          runningMode: 'IMAGE',
-          numFaces: 1
-        });
-      })();
-      return landmarkerPromise;
-    }
-
     function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
-
-    /* One detection attempt. scale > 1 upscales, pad > 0 adds a margin,
-       gray draws it desaturated. Returns normalized marks in the ORIGINAL photo space. */
-    function attempt(lm, scale, pad, gray, crop, fx, fy) {
-      const ow = state.base.width, oh = state.base.height;
-      /* crop: fraction of the frame to keep, positioned at fx/fy (0..1) */
-      const cw = crop ? Math.round(ow * crop) : ow;
-      const ch = crop ? Math.round(oh * crop) : oh;
-      const cx = Math.round((ow - cw) * (fx == null ? 0.5 : fx));
-      const cy = Math.round((oh - ch) * (fy == null ? 0.5 : fy));
-      const w = Math.round(cw * scale) + pad * 2;
-      const h = Math.round(ch * scale) + pad * 2;
-      let canvas = state.base, sx = 1, px = 0;
-      if (scale !== 1 || pad || gray) {
-        canvas = document.createElement('canvas');
-        canvas.width = w; canvas.height = h;
-        const g = canvas.getContext('2d');
-        g.fillStyle = '#e9e4dc';
-        g.fillRect(0, 0, w, h);
-        if (gray) g.filter = 'grayscale(1) contrast(1.15)';
-        g.imageSmoothingQuality = 'high';
-        g.drawImage(state.base, cx, cy, cw, ch, pad, pad, cw * scale, ch * scale);
-        g.filter = 'none';
-        sx = scale; px = pad;
-      }
-      let res = null;
-      try { res = lm.detect(canvas); } catch (e) { return null; }
-      const marks = res && res.faceLandmarks && res.faceLandmarks[0];
-      if (!marks) return null;
-      return marks.map(function (m) {
-        return { x: (m.x * w - pad + cx * sx) / (ow * sx), y: (m.y * h - pad + cy * sx) / (oh * sx), z: m.z };
-      });
-    }
 
     function autoPlace() {
       if (!state.base) return;
-      getLandmarker().then(function (lm) {
-        const tries = [
-          [1, 0, false],      // as it is
-          [1, 0.18, false],   // padded, face near an edge
-          [1.6, 0, false],    // upscaled, small face
-          [1.6, 0.12, false], // upscaled and padded
-          [1.6, 0.12, true],  // upscaled, padded, flat light
-          [2.4, 0.10, true],  // last resort for a very small face
-          [3.2, 0.08, false], // very small face
-          [2.4, 0.06, false, 0.62],  // small face in the middle of a wide frame
-          [2.0, 0.06, true, 0.5]     // same, flat light
-        ];
-        let marks = null, used = null;
-        for (let i = 0; i < tries.length && !marks; i++) {
-          marks = attempt(lm, tries[i][0], Math.round(Math.max(state.base.width, state.base.height) * tries[i][1]), tries[i][2], tries[i][3]);
-          if (marks) used = tries[i];
-        }
-        /* last resort: overlapping tiles, so a small face anywhere in the frame gets its own close-up */
-        if (!marks) {
-          const tiles = [];
-          [0, 0.225, 0.45].forEach(function (fx) { [0, 0.225, 0.45].forEach(function (fy) { tiles.push([fx, fy]); }); });
-          for (let t = 0; t < tiles.length && !marks; t++) {
-            marks = attempt(lm, 2.2, Math.round(Math.max(state.base.width, state.base.height) * 0.05), false, 0.55, tiles[t][0], tiles[t][1]);
-          }
-        }
+      /* one shared detector for the whole app, so the reading and the preview never disagree */
+      if (!window.SB_READ || !window.SB_READ.landmarks) {
+        state.auto = 'failed';
+        if (opts.onStatus) opts.onStatus('failed');
+        draw();
+        return;
+      }
+      window.SB_READ.landmarks(state.base).then(function (marks) {
         if (!marks) { state.auto = 'failed'; if (opts.onStatus) opts.onStatus('failed'); draw(); return; }
-        if (opts.onDetect) opts.onDetect(used);
+        if (opts.onDetect) opts.onDetect(true);
         const iw = state.base.width, ih = state.base.height;
         const sc = Math.max(SIZE / iw, SIZE / ih);
         const ox = (SIZE - iw * sc) / 2, oy = (SIZE - ih * sc) / 2;
@@ -166,7 +98,7 @@
         state.touched = false;
         draw();
         applyHair();
-        readPhoto(marks);
+        readPhoto();
         if (opts.onStatus) opts.onStatus('done');
       }).catch(function () {
         state.auto = 'failed';
@@ -175,52 +107,14 @@
       });
     }
 
-    /* What the photo itself says: face shape from the landmarks, hair length and
-       texture from the hair mask. Shown to the customer to confirm or change. */
-    function readPhoto(marks) {
-      if (!window.SB_HAIR || !window.SB_HAIR.maskFor) return;
-      const d = function (a, b) {
-        const p1 = P(a), p2 = P(b);
-        return Math.hypot(p1.x - p2.x, p1.y - p2.y);
-      };
-      const faceH = d(10, 152), cheek = d(234, 454), jaw = d(172, 397);
-      const ratio = faceH / (cheek || 1);
-      const jawRatio = jaw / (cheek || 1);
-      let face = 'oval';
-      if (ratio > 1.42) face = 'long';
-      else if (ratio < 1.18) face = 'round';
-      else if (jawRatio < 0.74) face = 'heart';
-      else if (jawRatio > 0.86) face = 'square';
-
-      window.SB_HAIR.maskFor(state.base, SIZE).then(function (own) {
-        const g = own.canvas.getContext('2d');
-        const md = g.getImageData(0, 0, SIZE, SIZE).data;
-        let bottom = 0, top = SIZE, count = 0;
-        for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
-          if (md[(y * SIZE + x) * 4 + 3] > 120) { count++; if (y > bottom) bottom = y; if (y < top) top = y; }
-        }
-        const chin = P(152).y;
-        let len = 'medium';
-        if (bottom < chin - faceH * 0.06) len = 'short';
-        else if (bottom > chin + faceH * 0.18) len = 'long';
-
-        /* texture: local contrast inside the hair region, curly reads higher */
-        const pd = state.base.getContext('2d').getImageData(0, 0, SIZE, SIZE).data;
-        let sum = 0, n = 0;
-        for (let y = 1; y < SIZE - 1; y += 3) for (let x = 1; x < SIZE - 1; x += 3) {
-          const i = (y * SIZE + x) * 4;
-          if (md[i + 3] <= 120) continue;
-          const j = i + 4, k = i + SIZE * 4;
-          sum += Math.abs(pd[i] - pd[j]) + Math.abs(pd[i] - pd[k]);
-          n++;
-        }
-        const tex = n ? sum / n : 0;
-        let hair = 'straight';
-        if (tex > 26) hair = 'curly';
-        else if (tex > 15) hair = 'wavy';
-        const out = { len: len, hair: hair, face: face, coverage: own.coverage, tex: Math.round(tex) };
-        state.read = out;
-        if (opts.onRead) opts.onRead(out);
+    /* What the photo itself says. The reading lives in js/read.js so the
+       question screens and this preview always agree. */
+    function readPhoto() {
+      if (!window.SB_READ || !opts.onRead) return;
+      window.SB_READ.analyze(state.base).then(function (r) {
+        if (!r || !r.ok) return;
+        state.read = r;
+        opts.onRead(r);
       }).catch(function () {});
     }
 
