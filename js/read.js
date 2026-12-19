@@ -255,21 +255,34 @@
     if (reach < 0) reach = Math.min(bottom, f.tragusY);
     const relEar = (reach - f.tragusY) / (f.faceH || 1);
     const area = (blob.count * STEP * STEP) / (Math.max(1, f.faceH) * Math.max(1, f.headW));
+    /* how far the hair hangs past the chin, and how tall the hair region is against the face:
+       both stay meaningful when the head is tilted or the framing is tight */
+    const belowChin = (bottom - f.chinY) / (f.faceH || 1);
+    const span = (bottom - f.hairlineY) / (f.faceH || 1);
+    const crownSpan = (f.hairlineY - top) / (f.faceH || 1);
     return {
       ok: true, coverage: coverage, top: top, bottom: bottom, reach: reach,
-      relEar: relEar, area: area, ragged: ragged,
+      relEar: relEar, area: area, ragged: ragged, belowChin: belowChin, span: span, crownSpan: crownSpan,
       sideShare: sideCount / Math.max(1, blob.cells.length), crown: crown
     };
   }
 
   function lengthOf(h) {
-    if (!h || !h.ok) return null;
+    if (!h || !h.ok) return { len: null, confidence: 0 };
     const r = h.relEar;      // how far below the ear line the hair beside the face reaches
     const a = h.area;        // how much hair there is against the size of the face
-    if (a < 0.15) return 'buzz';
-    if (r > 0.60) return 'long';
-    if (r > 0.10 && a < 0.50) return 'medium';
-    return 'short';
+    let len = 'short';
+    if (a < 0.15) len = 'buzz';
+    else if (r > 0.60) len = 'long';
+    else if (r > 0.10 && a < 0.50) len = 'medium';
+    /* A thin mask - dark hair, a tight crop, hair the segmenter lost - is where the
+       wrong answers come from, so those read out with low confidence instead of
+       a confident "short". Same when the measure sits on a boundary. */
+    /* Confidence tracks how much hair the mask actually found, not how far the
+       number sits from a threshold: a nearly empty mask is the one failure the
+       reading can see in itself. Everything else reads as a normal answer. */
+    const conf = clamp01(a / 0.30) * clamp01((h.coverage || 0) / 0.02);
+    return { len: len, confidence: Math.round(conf * 100) / 100 };
   }
 
   /* ---- texture: strand contrast, how much it runs one way, and how often it swings ---- */
@@ -435,20 +448,22 @@
     const hair = hairFrom(blob, size, f);
     const tex = hair.ok ? textureOf(pc, size, f, hair.crown) : null;
     const type = hairType(tex, hair);
+    const length = lengthOf(hair);
 
     return {
       ok: true,
       face: shape.shape,
       faceConfidence: shape.confidence,
       faceRunnerUp: shape.runnerUp,
-      len: lengthOf(hair),
+      len: length.len,
+      lenConfidence: length.confidence,
       hair: type ? type.type : null,
       hairConfidence: type ? type.confidence : 0,
       hairRunnerUp: type && type.runnerUp ? type.runnerUp : null,
       coverage: cov,
       preview: preview(img, maskCanvas, size),
       metrics: {
-        face: shape, hair: hair, texture: tex, type: type,
+        face: shape, hair: hair, texture: tex, type: type, length: length,
         eye: { x: (P(33).x + P(263).x) / 2, y: (P(33).y + P(263).y) / 2 }
       }
     };
