@@ -19,6 +19,15 @@
         const s = JSON.parse(raw);
         s.briefs = s.briefs || [];
         s.customers = s.customers || [];
+        /* older saved briefs have no customer: give each its own record so history stays separate */
+        let maxNo = 0;
+        s.customers.forEach(function (c) { if (c.no > maxNo) maxNo = c.no; });
+        s.briefs.forEach(function (b) {
+          if (b.customerId) return;
+          const c = { id: 'c' + Math.random().toString(36).slice(2, 7), no: ++maxNo, name: '', createdAt: b.createdAt };
+          s.customers.push(c);
+          b.customerId = c.id;
+        });
         return s;
       }
     } catch (e) {}
