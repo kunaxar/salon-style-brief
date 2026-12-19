@@ -15,9 +15,14 @@
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) {
+        const s = JSON.parse(raw);
+        s.briefs = s.briefs || [];
+        s.customers = s.customers || [];
+        return s;
+      }
     } catch (e) {}
-    return { briefs: [], seeded: false };
+    return { briefs: [], seeded: false, customers: [], me: null };
   }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(store)); }
@@ -76,6 +81,7 @@
   }
 
   /* ---------------- demo content ---------------- */
+  function ago(mins) { return Date.now() - mins * 60000; }
   function atToday(h, m, dayOffset) {
     const d = new Date();
     d.setDate(d.getDate() + (dayOffset || 0));
@@ -99,8 +105,55 @@
       after: o.after || null,
       resultNote: o.resultNote || '',
       demo: !!o.demo,
+      customerId: o.customerId || null,
       code: o.code || null
     };
+  }
+
+  /* ---------------- customers ---------------- */
+  function customerById(id) {
+    return (store.customers || []).filter(function (c) { return c.id === id; })[0] || null;
+  }
+  function nextNo() {
+    let n = 0;
+    (store.customers || []).forEach(function (c) { if (c.no > n) n = c.no; });
+    return n + 1;
+  }
+  function addCustomer(name) {
+    store.customers = store.customers || [];
+    const c = { id: 'c' + Math.random().toString(36).slice(2, 7), no: nextNo(), name: name || '', createdAt: Date.now() };
+    store.customers.push(c);
+    return c;
+  }
+  function myCustomerId() {
+    if (!store.me) {
+      const c = addCustomer('');
+      store.me = { customerId: c.id };
+      save();
+    }
+    return store.me.customerId;
+  }
+  function customerLabel(id) {
+    const c = customerById(id);
+    if (c && c.name) return c.name;
+    if (c && c.no) return 'Customer ' + c.no;
+    return 'Customer';
+  }
+  function customerGroups() {
+    const map = {};
+    store.briefs.forEach(function (b) {
+      const cid = b.customerId || 'anon';
+      if (!map[cid]) map[cid] = { id: cid, visits: [], last: 0 };
+      map[cid].visits.push(b);
+    });
+    const list = Object.keys(map).map(function (k) { return map[k]; });
+    list.forEach(function (g) {
+      g.visits.sort(function (a, b) { return b.createdAt - a.createdAt; });
+      g.last = g.visits[0].createdAt;
+      g.name = customerLabel(g.id);
+    });
+    list.sort(function (a, b) { return b.last - a.last; });
+    return list;
   }
 
   function seed() {
@@ -112,20 +165,34 @@
     const a4 = { len: 'medium', hair: 'straight', face: 'long', time: '5to15', dislikes: ['nothing'], note: 'Wedding on Sunday.' };
     const a5 = { len: 'short', hair: 'wavy', face: 'oval', time: '2to5', dislikes: ['nothing'], note: '' };
 
+    store.customers = [
+      { id: 'c1', no: 1, name: 'Aarav M.', createdAt: ago(60 * 24 * 22) },
+      { id: 'c2', no: 2, name: '', createdAt: ago(60 * 24 * 9) },
+      { id: 'c3', no: 3, name: 'Nikhil', createdAt: ago(60 * 24 * 41) },
+      { id: 'c4', no: 4, name: '', createdAt: ago(60 * 24 * 30) },
+      { id: 'c5', no: 5, name: 'Sameer K.', createdAt: ago(60 * 24 * 12) }
+    ];
     store.briefs = [
-      makeBrief({ service: 'haircut', answers: a1, refs: ['curtain', 'quiff'], createdAt: atToday(10, 20, 0), status: 'new', demo: true }),
-      makeBrief({ service: 'beard', answers: a2, refs: ['boxed'], createdAt: atToday(12, 5, 0), status: 'seen', demo: true }),
-      makeBrief({ service: 'haircut', answers: a3, refs: ['curlytop'], createdAt: atToday(14, 40, 0), status: 'done', demo: true, before: 'img/r2-b.jpg', after: 'img/curlytop.jpg', resultNote: 'Low fade, curls shaped dry.' }),
-      makeBrief({ service: 'haircut', answers: a4, refs: ['curtain'], createdAt: atToday(18, 10, -1), status: 'done', demo: true, before: 'img/r4-b.jpg', after: 'img/curtain.jpg', resultNote: 'Curtain with a middle part, ends layered.' }),
-      makeBrief({ service: 'haircut', answers: a5, refs: ['crop'], createdAt: atToday(16, 30, -2), status: 'done', demo: true, before: 'img/r3-b.jpg', after: 'img/crop.jpg', resultNote: 'Crop on top, tapered sides, beard lined.' })
+      /* today */
+      makeBrief({ customerId: 'c1', service: 'haircut', answers: a1, refs: ['curtain', 'quiff'], createdAt: ago(75), status: 'new', demo: true, selfie: 'img/r1-b.jpg' }),
+      makeBrief({ customerId: 'c2', service: 'beard', answers: a2, refs: ['boxed'], createdAt: ago(140), status: 'seen', demo: true, selfie: 'img/r2-b.jpg' }),
+      makeBrief({ customerId: 'c3', service: 'haircut', answers: a3, refs: ['curlytop'], createdAt: ago(25), status: 'new', demo: true, selfie: 'img/r3-b.jpg' }),
+      /* earlier visits */
+      makeBrief({ customerId: 'c3', service: 'haircut', answers: a5, refs: ['crop'], createdAt: ago(60*24*41 + 40), status: 'done', demo: true, before: 'img/r3-b.jpg', after: 'img/crop.jpg', resultNote: 'Crop on top, tapered sides, beard lined.' }),
+      makeBrief({ customerId: 'c4', service: 'haircut', answers: a4, refs: ['curtain'], createdAt: ago(60*24 + 180), status: 'done', demo: true, before: 'img/r4-b.jpg', after: 'img/curtain.jpg', resultNote: 'Curtain with a middle part, ends layered.' }),
+      makeBrief({ customerId: 'c4', service: 'haircut', answers: a1, refs: ['quiff'], createdAt: ago(60*24*30 + 60), status: 'done', demo: true, selfie: 'img/r4-b.jpg' }),
+      makeBrief({ customerId: 'c5', service: 'haircut', answers: a3, refs: ['curlytop'], createdAt: ago(60*24*2 + 30), status: 'done', demo: true, before: 'img/r2-b.jpg', after: 'img/curlytop.jpg', resultNote: 'Low fade, curls shaped dry.' }),
+      makeBrief({ customerId: 'c5', service: 'haircut', answers: a2, refs: ['sidepart'], createdAt: ago(60*24*12 + 90), status: 'done', demo: true, selfie: 'img/r1-b.jpg' })
     ];
     save();
   }
 
   /* ---------------- shared links ---------------- */
   function encodeBrief(b) {
+    const c = b.customerId ? customerById(b.customerId) : null;
     const compact = {
-      v: 1, s: b.service, a: b.answers, d: b.dirs, r: b.refs, t: b.createdAt, n: b.answers.note || ''
+      v: 1, s: b.service, a: b.answers, d: b.dirs, r: b.refs, t: b.createdAt, n: b.answers.note || '',
+      c: b.customerId || '', nm: c ? (c.name || '') : '', no: c ? c.no : 0
     };
     const json = JSON.stringify(compact);
     return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -139,8 +206,13 @@
       return makeBrief({
         service: c.s,
         answers: { len: c.a[0], hair: c.a[1], face: c.a[2], time: c.a[3], dislikes: c.a[4] || [], note: c.n || '' },
-        dirs: c.d, refs: c.r || [], createdAt: c.t || Date.now(), code: code, demo: false
+        dirs: c.d, refs: c.r || [], createdAt: c.t || Date.now(), code: code, demo: false,
+        customerId: c.c || null
       });
+      if (c.c && !customerById(c.c)) {
+        store.customers = store.customers || [];
+        store.customers.push({ id: c.c, no: c.no || nextNo(), name: c.nm || '', createdAt: c.t || Date.now() });
+      }
     } catch (e) { return null; }
   }
   function briefLink(b) {
@@ -483,6 +555,7 @@
   function finishBrief() {
     const dirs = recommend(draft.answers, draft.service).map(function (s) { return s.id; });
     const b = makeBrief({
+      customerId: myCustomerId(),
       service: draft.service,
       answers: draft.answers,
       refs: draft.refs,
@@ -567,49 +640,119 @@
           '<button class="btn ghost" data-act="copy-link" data-id="' + b.id + '">Copy link</button>' +
         '</div>' +
       '</div>' +
-      '<div class="footer-note">Show this at the counter, or send it ahead. The barber sees the same brief.</div>',
+      '<div class="footer-note">Show this at the counter, or send it ahead. This brief is saved in this browser on this phone. The barber sees it only through the link you share.</div>',
       { title: 'Style brief', back: false }
     );
   }
 
   function viewBarber() {
-    const list = store.briefs.slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
-    const today = list.filter(function (b) { return isToday(b.createdAt); });
-    const older = list.filter(function (b) { return !isToday(b.createdAt); }).slice(0, 6);
-    const done = list.filter(function (b) { return b.before && b.after; });
-    function row(b) {
-      const status = b.before && b.after ? 'done' : (b.status === 'seen' ? '' : 'new');
-      return '<div class="briefrow" data-act="open-brief" data-id="' + b.id + '">' +
-        '<div class="thumb"><img src="' + thumbOf(b) + '" alt=""></div>' +
+    const groups = customerGroups();
+    const today = groups.filter(function (g) { return isToday(g.last); });
+    const older = groups.filter(function (g) { return !isToday(g.last); }).slice(0, 8);
+    const done = store.briefs.filter(function (b) { return b.before && b.after; });
+    function row(g) {
+      const v = g.visits[0];
+      const status = v.before && v.after ? 'done' : (v.status === 'seen' ? '' : 'new');
+      return '<div class="briefrow" data-act="nav" data-to="/barber/customer/' + g.id + '">' +
+        '<div class="thumb"><img src="' + thumbOf(v) + '" alt=""></div>' +
         '<div class="meta">' +
-          '<div class="ttl">' + D.style(b.dirs[0]).name + '</div>' +
-          '<div class="sub">' + serviceName(b.service) + ' · ' + summaryOf(b) + '</div>' +
+          '<div class="ttl">' + esc(g.name) + '</div>' +
+          '<div class="sub">' + g.visits.length + (g.visits.length === 1 ? ' visit' : ' visits') +
+            ' · ' + D.style(v.dirs[0]).name + ' · ' + summaryOf(v) + '</div>' +
         '</div>' +
-        '<div class="time">' + SH.timeLabel(b.createdAt) +
+        '<div class="time">' + (isToday(g.last) ? SH.timeLabel(g.last) : SH.dateLabel(g.last)) +
           (status === 'new' ? '<div><span class="pill new">New</span></div>' : '') +
           (status === 'done' ? '<div><span class="pill done">Done</span></div>' : '') +
-          (b.demo ? '<div><span class="pill demo">Demo</span></div>' : '') +
+          (v.demo ? '<div><span class="pill demo">Demo</span></div>' : '') +
         '</div>' +
       '</div>';
     }
     screen(
       '<div class="block" style="padding-top:8px">' +
         '<div class="between"><div><p class="eyebrow">' + D.SALON.name + '</p>' +
-        '<h1 class="display" style="font-size:28px;margin-top:4px">Today\'s briefs</h1></div>' +
+        '<h1 class="display" style="font-size:28px;margin-top:4px">Today\'s chair</h1></div>' +
         '<div class="pill">' + today.length + ' today</div></div>' +
+        '<p class="lede" style="margin-top:10px">Grouped by customer. Open one to see the last photo, the last instructions, and what was cut.</p>' +
       '</div>' +
       (today.length ? '<div class="card"><div class="pad" style="padding-top:4px;padding-bottom:4px">' + today.map(row).join('') + '</div></div>' :
         '<div class="card"><div class="empty"><div class="ico"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#7a7165" stroke-width="1.7"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h4"/></svg></div>' +
         '<p style="font-weight:600;color:var(--ink);margin:0 0 4px">No briefs yet today</p>' +
         '<p class="small">Ask the customer to scan the QR at the counter. Their brief lands here.</p></div></div>') +
-      (older.length ? '<div class="block"><p class="eyebrow" style="margin-bottom:6px">Earlier</p>' +
+      (older.length ? '<div class="block"><p class="eyebrow" style="margin-bottom:6px">Earlier customers</p>' +
         '<div class="card"><div class="pad" style="padding-top:4px;padding-bottom:4px">' + older.map(row).join('') + '</div></div></div>' : '') +
       '<div class="grow"></div>' +
       '<div class="footer-actions">' +
         '<button class="btn soft" data-act="nav" data-to="/portfolio">Salon portfolio · ' + done.length + '</button>' +
         '<button class="linkbtn" data-act="nav" data-to="/">Customer view</button>' +
+        '<div class="footer-note">History is kept in this browser on this device. A brief reaches you on another device only through the link the customer shares.</div>' +
       '</div>',
       { title: 'Barber view', back: false }
+    );
+  }
+
+  function visitRow(b) {
+    return '<div class="visitrow" data-act="nav" data-to="/barber/b/' + b.id + '">' +
+      '<div class="thumb"><img src="' + thumbOf(b) + '" alt=""></div>' +
+      '<div class="meta">' +
+        '<div class="t">' + D.style(b.dirs[0]).name + ' · ' + serviceName(b.service) + '</div>' +
+        '<div class="d">' + SH.dateLabel(b.createdAt) + ' · ' + (b.before && b.after ? 'photos taken' : 'no result photos') + '</div>' +
+      '</div>' +
+      '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="#b3a999" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>' +
+    '</div>';
+  }
+
+  function viewCustomer(id) {
+    const g = customerGroups().filter(function (x) { return x.id === id; })[0];
+    if (!g) return go('/barber');
+    const c = customerById(id) || {};
+    const v = g.visits[0];
+    const first = g.visits[g.visits.length - 1];
+    const pairs = g.visits.filter(function (b) { return b.before && b.after; });
+    const earlier = g.visits.slice(1);
+    screen(
+      '<div class="block" style="padding-top:10px">' +
+        '<p class="eyebrow">Profile</p>' +
+        '<input class="nameinput" data-act="name-customer" data-id="' + id + '" value="' + esc(c.name || '') + '" placeholder="Add a name (optional)" autocomplete="off">' +
+        '<p class="small" style="margin-top:8px">' + g.visits.length + (g.visits.length === 1 ? ' visit' : ' visits') +
+          ' · first seen ' + SH.dateLabel(first.createdAt) + ' · last in ' + SH.dateLabel(v.createdAt) + '</p>' +
+      '</div>' +
+      '<div class="card"><div class="pad">' +
+        '<div class="between"><p class="eyebrow">Last visit · ' + SH.dateLabel(v.createdAt) + '</p>' +
+          (v.demo ? '<span class="pill demo">Demo</span>' : '') + '</div>' +
+        (v.shot || v.selfie ? '<div class="lastphoto"><img src="' + (v.shot || v.selfie) + '" alt=""></div>' : '') +
+        '<div class="chips" style="margin-top:12px">' + answerChips(v) + '</div>' +
+        (v.answers.note ? '<p class="small" style="margin-top:10px">“' + esc(v.answers.note) + '”</p>' : '') +
+        '<p class="eyebrow" style="margin-top:16px">What they asked for</p>' +
+        '<div style="margin-top:10px">' + v.dirs.map(function (sid, i) {
+          const st = D.style(sid);
+          return '<div class="asked"><div class="n">' + (i + 1) + '</div><div>' +
+            '<div class="nm">' + st.name + '</div>' +
+            '<div class="say">Say: ' + st.say + '</div>' +
+          '</div></div>';
+        }).join('') + '</div>' +
+        '<button class="btn soft" style="margin-top:14px" data-act="nav" data-to="/barber/b/' + v.id + '">Open the full brief</button>' +
+      '</div></div>' +
+      (pairs.length ? '<div class="card" style="margin-top:14px"><div class="pad">' +
+        '<div class="between"><p class="eyebrow">Before and after</p><p class="tiny">' + pairs.length + (pairs.length === 1 ? ' pair' : ' pairs') + '</p></div>' +
+        pairs.map(function (b) {
+          return '<div class="histpair">' +
+            '<div class="cap">' + SH.dateLabel(b.createdAt) + ' · ' + D.style(b.dirs[0]).name + '</div>' +
+            '<div class="compare" style="grid-template-columns:1fr 1fr">' +
+              '<div class="cell"><img src="' + b.before + '" alt=""><span class="tag">' + (b.demo ? 'Photo' : 'Before') + '</span></div>' +
+              '<div class="cell"><img src="' + b.after + '" alt=""><span class="tag">' + (b.demo ? 'Style' : 'After') + '</span></div>' +
+            '</div>' +
+            (b.resultNote ? '<p class="small" style="margin-top:6px">' + esc(b.resultNote) + '</p>' : '') +
+          '</div>';
+        }).join('') +
+      '</div></div>' : '') +
+      (earlier.length ? '<div class="block"><p class="eyebrow" style="margin-bottom:4px">Earlier visits</p>' +
+        '<div class="card"><div class="pad" style="padding-top:2px;padding-bottom:2px">' + earlier.map(visitRow).join('') + '</div></div></div>' : '') +
+      '<div class="grow"></div>' +
+      '<div class="footer-actions">' +
+        '<button class="btn accent" data-act="nav" data-to="/barber/b/' + v.id + '">Work on this visit</button>' +
+        '<div class="footer-note">This history is stored in this browser on this device.</div>' +
+      '</div>',
+      { title: 'Customer', back: true }
     );
   }
 
@@ -807,6 +950,7 @@
     if (parts[0] === 'brief') return viewBrief(parts[1]);
     if (parts[0] === 'barber') {
       if (parts[1] === 'b') return viewBarberBrief(parts[2]);
+      if (parts[1] === 'customer') return viewCustomer(parts[2]);
       if (parts[1] === 'capture') return viewCapture(parts[2]);
       return viewBarber();
     }
@@ -821,6 +965,17 @@
   function newDraft(service) {
     return { service: service, answers: { len: null, hair: null, face: null, time: null, dislikes: [], note: '' }, refs: [], selfie: null, shot: null, tryonStyle: null };
   }
+
+  document.addEventListener('change', function (e) {
+    const el = e.target.closest('[data-act="name-customer"]');
+    if (!el) return;
+    const id = el.getAttribute('data-id');
+    const c = customerById(id);
+    if (!c) return;
+    c.name = el.value.trim().slice(0, 40);
+    save();
+    toast(c.name ? 'Saved as ' + c.name : 'Name cleared');
+  });
 
   document.addEventListener('click', function (e) {
     const el = e.target.closest('[data-act]');
