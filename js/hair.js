@@ -50,6 +50,49 @@
     return c;
   }
 
+  const cutCache = {};
+  function loadCut(styleId) {
+    if (cutCache[styleId]) return cutCache[styleId];
+    cutCache[styleId] = new Promise(function (res, rej) {
+      const i = new Image();
+      i.onload = function () { res(i); };
+      i.onerror = rej;
+      i.src = 'img/cut-' + styleId + '.png';
+    });
+    return cutCache[styleId];
+  }
+
+  /* The style's own hair shape, warped onto this face: scaled by eye distance,
+     turned by head roll, anchored so the two eye lines sit on top of each other. */
+  async function styleMask(styleId, face, size, blurPx) {
+    const cuts = window.SB_CUTS || {};
+    const cut = cuts[styleId];
+    if (!cut || !face || !face.eL || !face.eR) return null;
+    const img = await loadCut(styleId);
+    const cw = cut.eR[0] - cut.eL[0], ch = cut.eR[1] - cut.eL[1];
+    const cutIpd = Math.hypot(cw, ch);
+    const tw = face.eR.x - face.eL.x, th = face.eR.y - face.eL.y;
+    const ipd = Math.hypot(tw, th);
+    if (!cutIpd || !ipd) return null;
+    const k = ipd / cutIpd;
+    const cutRoll = Math.atan2(ch, cw);
+    const roll = Math.atan2(th, tw);
+    const cutMid = { x: (cut.eL[0] + cut.eR[0]) / 2, y: (cut.eL[1] + cut.eR[1]) / 2 };
+    const mid = { x: (face.eL.x + face.eR.x) / 2, y: (face.eL.y + face.eR.y) / 2 };
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const g = c.getContext('2d');
+    g.save();
+    g.translate(mid.x, mid.y);
+    g.rotate(roll - cutRoll);
+    g.scale(k, k);
+    g.translate(-cutMid.x, -cutMid.y);
+    if (blurPx) g.filter = 'blur(' + blurPx + 'px)';
+    g.drawImage(img, 0, 0);
+    g.restore();
+    return c;
+  }
+
   /* Soft, feathered mask of the customer's hair, scaled to size. */
   async function maskFor(img, size) {
     const seg = await getSegmenter();
@@ -85,8 +128,9 @@
   /* Paints the style's colour and texture into the customer's hair. */
   async function apply(photo, size, opts) {
     opts = opts || {};
-    const mask = await maskFor(photo, size);
-    if (mask.coverage < 0.004) { const e = new Error('no hair found'); e.code = 'NO_HAIR'; throw e; }
+    const own = await maskFor(photo, size);
+    if (own.coverage < 0.004) { const e = new Error('no hair found'); e.code = 'NO_HAIR'; throw e; }
+    const mask = own;
     const out = document.createElement('canvas');
     out.width = size; out.height = size;
     const g = out.getContext('2d');
@@ -113,12 +157,25 @@
     };
     const color = mix(opts.color || '#2a2019', sample, 0.32);
     const tex = strands(size, size, color, opts.seed || 11);
+    // darken the customer's own hair where the new shape does not cover it
+    g.save();
+    g.globalAlpha = 0.45;
+    g.fillStyle = '#0d0a08';
+    g.globalCompositeOperation = 'source-atop';
+    const ownLayer = document.createElement('canvas');
+    ownLayer.width = size; ownLayer.height = size;
+    const og = ownLayer.getContext('2d');
+    og.drawImage(own.canvas, 0, 0);
+    og.globalCompositeOperation = 'source-in';
+    og.fillStyle = '#120d0a';
+    og.fillRect(0, 0, size, size);
+    g.globalCompositeOperation = 'source-over';
+    g.drawImage(ownLayer, 0, 0);
+    g.restore();
+
     const layer = document.createElement('canvas');
     layer.width = size; layer.height = size;
     const lg = layer.getContext('2d');
-    // paint out the old hair first so it does not fight the new colour
-    lg.fillStyle = 'rgba(0,0,0,.32)';
-    lg.fillRect(0, 0, size, size);
     lg.drawImage(tex, 0, 0);
     lg.globalCompositeOperation = 'destination-in';
     lg.drawImage(mask.canvas, 0, 0);
@@ -131,5 +188,174 @@
     return { canvas: out, coverage: mask.coverage, mask: mask.canvas };
   }
 
-  window.SB_HAIR = { apply: apply, maskFor: maskFor };
+  /* Paste the style's own hair, warped onto the head. Used only when the
+     cut-out passed the cleanliness test and the head sizes match closely. */
+  async function applyCut(photo, size, opts) {
+    const cuts = window.SB_CUTS || {};
+    const cut = cuts[opts.styleId];
+    if (!cut || !cut.ok || !opts.face) return null;
+    const own = await maskFor(photo, size);
+    if (own.coverage < 0.004) { const e = new Error('no hair found'); e.code = 'NO_HAIR'; throw e; }
+    const img = await loadCut(opts.styleId);
+    const f = opts.face;
+    const cutIpd = Math.hypot(cut.eR[0] - cut.eL[0], cut.eR[1] - cut.eL[1]);
+    const ipd = Math.hypot(f.eR.x - f.eL.x, f.eR.y - f.eL.y);
+    if (!cutIpd || !ipd) return null;
+    const k = ipd / cutIpd;
+    if (k < 0.8 || k > 1.4) return null;          /* head sizes too far apart to paste cleanly */
+
+    const out = document.createElement('canvas');
+    out.width = size; out.height = size;
+    const g = out.getContext('2d');
+    const sc = Math.max(size / photo.width, size / photo.height);
+    const dw = photo.width * sc, dh = photo.height * sc;
+    g.drawImage(photo, (size - dw) / 2, (size - dh) / 2, dw, dh);
+
+    const cutRoll = Math.atan2(cut.eR[1] - cut.eL[1], cut.eR[0] - cut.eL[0]);
+    const roll = Math.atan2(f.eR.y - f.eL.y, f.eR.x - f.eL.x);
+    const cutMid = { x: (cut.eL[0] + cut.eR[0]) / 2, y: (cut.eL[1] + cut.eR[1]) / 2 };
+    const mid = { x: (f.eL.x + f.eR.x) / 2, y: (f.eL.y + f.eR.y) / 2 };
+
+    /* the cut-out's hairline should sit on the customer's hairline, not float above it */
+    const warp = function (px, py) {
+      const dx = px - cutMid.x, dy = py - cutMid.y;
+      const cs = Math.cos(roll - cutRoll), sn = Math.sin(roll - cutRoll);
+      return { x: mid.x + (dx * cs - dy * sn) * k, y: mid.y + (dx * sn + dy * cs) * k };
+    };
+    const wh = warp(cut.hl[0], cut.hl[1]);
+    const shift = { x: (f.hl.x - wh.x) * 0.45, y: (f.hl.y - wh.y) * 0.45 };
+
+    const layer = document.createElement('canvas');
+    layer.width = size; layer.height = size;
+    const lg = layer.getContext('2d');
+    lg.save();
+    lg.translate(mid.x + shift.x, mid.y + shift.y);
+    lg.rotate(roll - cutRoll);
+    lg.scale(k, k);
+    lg.translate(-cutMid.x, -cutMid.y);
+    lg.filter = 'blur(' + Math.max(1, Math.round(size / 420)) + 'px)';
+    lg.drawImage(img, 0, 0);
+    lg.restore();
+    /* soften the cut-out's own image border so its crop edge never shows */
+    const fade = Math.round(size * 0.06);
+    lg.globalCompositeOperation = 'destination-out';
+    const edges = [[0, 0, fade, 0], [size, 0, size - fade, 0], [0, 0, 0, fade], [0, size, 0, size - fade]];
+    edges.forEach(function (e) {
+      const gr = lg.createLinearGradient(e[0], e[1], e[2], e[3]);
+      gr.addColorStop(0, 'rgba(0,0,0,0.85)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      lg.fillStyle = gr;
+      lg.fillRect(0, 0, size, size);
+    });
+    lg.globalCompositeOperation = 'source-over';
+
+    /* darken the customer's own hair under the new shape */
+    g.save();
+    g.globalAlpha = 0.5;
+    g.fillStyle = '#0d0a08';
+    g.globalCompositeOperation = 'source-atop';
+    g.drawImage(own.canvas, 0, 0);
+    g.restore();
+
+    g.globalAlpha = 0.92;
+    g.drawImage(layer, 0, 0);
+    g.globalAlpha = 1;
+    return { canvas: out, coverage: own.coverage, mask: layer, mode: 'cut' };
+  }
+
+
+  /* Path A: the style's outline, filled with the customer's own hair texture.
+     Every pixel is theirs; only the shape is new. */
+  async function applyShape(photo, size, opts) {
+    opts = opts || {};
+    if (!opts.maskCanvas) return null;
+    const own = await maskFor(photo, size);
+    if (own.coverage < 0.004) { const e = new Error('no hair found'); e.code = 'NO_HAIR'; throw e; }
+
+    const out = document.createElement('canvas');
+    out.width = size; out.height = size;
+    const g = out.getContext('2d');
+    const sc = Math.max(size / photo.width, size / photo.height);
+    const dw = photo.width * sc, dh = photo.height * sc;
+    g.drawImage(photo, (size - dw) / 2, (size - dh) / 2, dw, dh);
+
+    /* their own hair, cut out by their own mask: this is the texture source */
+    const hairOnly = document.createElement('canvas');
+    hairOnly.width = size; hairOnly.height = size;
+    const hg = hairOnly.getContext('2d');
+    hg.drawImage(out, 0, 0);
+    hg.globalCompositeOperation = 'destination-in';
+    hg.drawImage(own.canvas, 0, 0);
+    hg.globalCompositeOperation = 'source-over';
+
+    const od = own.canvas.getContext('2d').getImageData(0, 0, size, size).data;
+    let bx0 = size, by0 = size, bx1 = 0, by1 = 0;
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      if (od[(y * size + x) * 4 + 3] > 120) {
+        if (x < bx0) bx0 = x; if (x > bx1) bx1 = x;
+        if (y < by0) by0 = y; if (y > by1) by1 = y;
+      }
+    }
+    const bw = Math.max(24, bx1 - bx0), bh = Math.max(24, by1 - by0);
+
+    /* tile their hair over the new silhouette, brushing it in the style's direction */
+    const fill = document.createElement('canvas');
+    fill.width = size; fill.height = size;
+    const fg = fill.getContext('2d');
+    const step = Math.round(Math.min(bw, bh) * 0.6);
+    let seed = 3;
+    const rnd = function () { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    for (let y = -bh; y < size + bh; y += step) {
+      for (let x = -bw; x < size + bw; x += step) {
+        fg.save();
+        fg.translate(x + step / 2, y + step / 2);
+        fg.rotate((rnd() - 0.5) * 0.5);
+        fg.scale(1 + (rnd() - 0.5) * 0.2, 1 + (rnd() - 0.5) * 0.2);
+        fg.drawImage(hairOnly, bx0, by0, bw, bh, -bw / 2, -bh / 2, bw, bh);
+        fg.restore();
+      }
+    }
+    /* brush: soft streaks along the style's direction, then a touch of the style colour */
+    const brush = document.createElement('canvas');
+    brush.width = size; brush.height = size;
+    const bg = brush.getContext('2d');
+    bg.drawImage(fill, 0, 0);
+    bg.globalCompositeOperation = 'source-atop';
+    bg.fillStyle = opts.color || '#2a2019';
+    bg.globalAlpha = 0.22;
+    bg.fillRect(0, 0, size, size);
+    bg.globalAlpha = 1;
+    bg.globalCompositeOperation = 'source-over';
+
+    /* darken their own hair where the new shape does not cover it */
+    const dark = document.createElement('canvas');
+    dark.width = size; dark.height = size;
+    const dg = dark.getContext('2d');
+    dg.drawImage(own.canvas, 0, 0);
+    dg.globalCompositeOperation = 'source-in';
+    dg.fillStyle = '#0d0a08';
+    dg.fillRect(0, 0, size, size);
+    g.save();
+    g.globalAlpha = 0.55;
+    g.drawImage(dark, 0, 0);
+    g.restore();
+
+    const layer = document.createElement('canvas');
+    layer.width = size; layer.height = size;
+    const lg = layer.getContext('2d');
+    lg.drawImage(brush, 0, 0);
+    lg.globalCompositeOperation = 'destination-in';
+    lg.filter = 'blur(' + Math.max(2, Math.round(size / 220)) + 'px)';
+    lg.drawImage(opts.maskCanvas, 0, 0);
+    lg.filter = 'none';
+    lg.globalCompositeOperation = 'source-over';
+
+    g.save();
+    g.globalAlpha = 0.95;
+    g.drawImage(layer, 0, 0);
+    g.restore();
+    return { canvas: out, coverage: own.coverage, mask: opts.maskCanvas, mode: 'shape' };
+  }
+
+  window.SB_HAIR = { apply: apply, applyCut: applyCut, applyShape: applyShape, maskFor: maskFor };
 })();
