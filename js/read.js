@@ -1,0 +1,409 @@
+/* Reads the photo itself: how long the hair is, how it sits, and the shape of
+   the face. Everything here is measured from the picture, so the customer
+   confirms instead of answering. */
+(function () {
+  const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+  let landmarkerPromise = null;
+
+  function getLandmarker() {
+    if (landmarkerPromise) return landmarkerPromise;
+    landmarkerPromise = (async function () {
+      const vision = await import(CDN);
+      const fileset = await vision.FilesetResolver.forVisionTasks(CDN + '/wasm');
+      return await vision.FaceLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: MODEL, delegate: 'CPU' },
+        runningMode: 'IMAGE',
+        numFaces: 1
+      });
+    })();
+    return landmarkerPromise;
+  }
+
+  function loadImage(src) {
+    return new Promise(function (res, rej) {
+      if (src && src.width) return res(src);
+      const img = new Image();
+      img.onload = function () { res(img); };
+      img.onerror = rej;
+      img.src = src;
+    });
+  }
+
+  /* One detection attempt on a prepared copy of the photo: optional crop of the
+     frame, optional upscale, optional margin, optional flat light. Returns the
+     marks in the original photo's own 0..1 space. */
+  function attempt(lm, img, o) {
+    o = o || {};
+    const scale = o.scale || 1;
+    const pad = o.pad || 0;
+    const crop = o.crop || 1;
+    const ow = img.width, oh = img.height;
+    const cw = Math.round(ow * crop), ch = Math.round(oh * crop);
+    const cx = Math.round((ow - cw) * (o.fx == null ? 0.5 : o.fx));
+    const cy = Math.round((oh - ch) * (o.fy == null ? 0.5 : o.fy));
+    const w = Math.round(cw * scale) + pad * 2;
+    const h = Math.round(ch * scale) + pad * 2;
+    let src = img;
+    if (scale !== 1 || pad || o.gray || o.norm) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.fillStyle = '#e9e4dc';
+      g.fillRect(0, 0, w, h);
+      let filter = '';
+      if (o.gray) filter += 'grayscale(1) ';
+      /* dim rooms and phone glare: lift the exposure before asking for a face */
+      if (o.norm) filter += 'brightness(' + (o.bright || 1.35) + ') contrast(' + (o.contrast || 1.5) + ') ';
+      if (filter) g.filter = filter;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, cx, cy, cw, ch, pad, pad, cw * scale, ch * scale);
+      g.filter = 'none';
+      src = c;
+    }
+    let out = null;
+    try { out = lm.detect(src); } catch (e) { return null; }
+    const marks = out && out.faceLandmarks && out.faceLandmarks[0];
+    if (!marks) return null;
+    return marks.map(function (m) {
+      return { x: (cx + (m.x * w - pad) / scale) / ow, y: (cy + (m.y * h - pad) / scale) / oh };
+    });
+  }
+
+  /* Face landmarks for a photo, trying harder on small, edge and dim faces. */
+  async function landmarksFor(img) {
+    const lm = await getLandmarker();
+    const big = Math.max(img.width, img.height);
+    const tries = [
+      {},                                                   // as it is
+      { pad: Math.round(big * 0.18) },                      // face near an edge
+      { norm: true, pad: Math.round(big * 0.12) },          // dim room, phone glare
+      { scale: 1.6 },                                       // small face
+      { scale: 1.6, pad: Math.round(big * 0.12) },
+      { crop: 0.75, fy: 0.25 },                             // head fills the frame
+      { crop: 0.75, fy: 0.25, norm: true },
+      { scale: 1.6, pad: Math.round(big * 0.12), gray: true },
+      { scale: 2.4, pad: Math.round(big * 0.10), gray: true },
+      { scale: 3.2, pad: Math.round(big * 0.08) }
+    ];
+    for (let i = 0; i < tries.length; i++) {
+      const m = attempt(lm, img, tries[i]);
+      if (m) return m;
+    }
+    /* last resort: overlapping tiles, so a small face anywhere gets a close-up */
+    const at = [0, 0.225, 0.45];
+    for (let a = 0; a < 3; a++) {
+      for (let b = 0; b < 3; b++) {
+        const m = attempt(lm, img, { scale: 2.2, pad: Math.round(big * 0.05), crop: 0.55, fx: at[a], fy: at[b] });
+        if (m) return m;
+      }
+    }
+    return null;
+  }
+
+  function coverFit(size, w, h) {
+    const sc = Math.max(size / w, size / h);
+    return { sc: sc, ox: (size - w * sc) / 2, oy: (size - h * sc) / 2 };
+  }
+
+  function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+  /* ---- face shape from the outline the landmarks give ---- */
+  function faceShape(f) {
+    const ratio = f.faceH / (f.cheekW || 1);       // long faces run over 1.4
+    const jaw = f.jawW / (f.cheekW || 1);          // square jaws sit near 0.9
+    const fore = f.foreW / (f.cheekW || 1);        // hearts are wide at the brow
+    const chin = f.chinW / (f.jawW || 1);          // narrow chins taper
+    let shape = 'oval';
+    if (ratio >= 1.44) shape = 'long';
+    else if (fore >= 0.97 && jaw <= 0.79) shape = 'heart';
+    else if (jaw >= 0.90) shape = 'square';
+    else if (ratio <= 1.24 && jaw >= 0.80 && chin >= 0.52) shape = 'round';
+    return { shape: shape, ratio: ratio, jaw: jaw, fore: fore, chin: chin };
+  }
+
+  /* ---- the hair itself: one connected region on the head, then length and texture ---- */
+  const STEP = 4;
+
+  /* Binary grid of the hair mask, 4px cells, plus the largest blob that sits on the head. */
+  function hairBlob(maskCanvas, size, f) {
+    const g = maskCanvas.getContext('2d');
+    const md = g.getImageData(0, 0, size, size).data;
+    const n = Math.floor(size / STEP);
+    const grid = new Uint8Array(n * n);
+    let total = 0;
+    /* only the area a head of this size can occupy: hair on the wall behind it is not hair */
+    const bx0 = Math.max(0, Math.floor((f.left - f.headW * 0.62) / STEP));
+    const bx1 = Math.min(n - 1, Math.ceil((f.right + f.headW * 0.62) / STEP));
+    const by0 = Math.max(0, Math.floor((f.hairlineY - f.faceH * 0.85) / STEP));
+    const by1 = Math.min(n - 1, Math.ceil((f.chinY + f.faceH * 0.95) / STEP));
+    for (let gy = by0; gy <= by1; gy++) {
+      for (let gx = bx0; gx <= bx1; gx++) {
+        let hit = 0;
+        for (let y = gy * STEP; y < (gy + 1) * STEP && !hit; y++) {
+          for (let x = gx * STEP; x < (gx + 1) * STEP; x++) {
+            if (md[(y * size + x) * 4 + 3] > 120) { hit = 1; break; }
+          }
+        }
+        if (hit) { grid[gy * n + gx] = 1; total++; }
+      }
+    }
+    if (total < 40) return null;
+    /* label every blob so a patch of dark background hair cannot stretch the reading */
+    const label = new Int32Array(n * n).fill(0);
+    const blobs = [];
+    let next = 0;
+    const stack = [];
+    for (let i = 0; i < grid.length; i++) {
+      if (!grid[i] || label[i]) continue;
+      next++;
+      const b = { id: next, count: 0, x0: n, x1: -1, y0: n, y1: -1, cells: [] };
+      stack.length = 0; stack.push(i); label[i] = next;
+      while (stack.length) {
+        const c = stack.pop();
+        const cx = c % n, cy = (c - cx) / n;
+        b.count++; b.cells.push(c);
+        if (cx < b.x0) b.x0 = cx; if (cx > b.x1) b.x1 = cx;
+        if (cy < b.y0) b.y0 = cy; if (cy > b.y1) b.y1 = cy;
+        const nb = [c - 1, c + 1, c - n, c + n];
+        for (let k = 0; k < 4; k++) {
+          const q = nb[k];
+          if (q < 0 || q >= grid.length || label[q] || !grid[q]) continue;
+          const qx = q % n;
+          if ((k === 0 && qx !== cx - 1) || (k === 1 && qx !== cx + 1)) continue;
+          label[q] = next; stack.push(q);
+        }
+      }
+      blobs.push(b);
+    }
+    /* the head blob: the largest connected piece inside that box */
+    let best = null;
+    blobs.forEach(function (b) { if (!best || b.count > best.count) best = b; });
+    if (!best) return null;
+    best.n = n;
+    return best;
+  }
+
+  function hairFrom(blob, size, f) {
+    if (!blob) return { ok: false, coverage: 0 };
+    const n = blob.n;
+    const px = function (c) { return { x: (c % n + 0.5) * STEP, y: (Math.floor(c / n) + 0.5) * STEP }; };
+    const centerX = (f.left + f.right) / 2;
+    const halfFace = f.headW * 0.5;
+    let top = size, bottom = -1, sideBottom = -1, sideCount = 0;
+    /* hair beside the face, not the beard or a shadow inside it */
+    const rowSide = {};
+    const crown = [];
+    const crownLimit = f.hairlineY + f.faceH * 0.16;
+    for (let i = 0; i < blob.cells.length; i++) {
+      const p = px(blob.cells[i]);
+      if (p.y < top) top = p.y;
+      if (p.y > bottom) bottom = p.y;
+      if (Math.abs(p.x - centerX) > halfFace * 1.02) {
+        sideCount++;
+        const k = Math.round(p.y / (STEP * 2));
+        rowSide[k] = (rowSide[k] || 0) + 1;
+        if (p.y > sideBottom) sideBottom = p.y;
+      }
+      if (p.y <= crownLimit) crown.push(p);
+    }
+    /* the deepest row that still has a run of hair beside the face */
+    let reach = -1;
+    Object.keys(rowSide).forEach(function (k) {
+      if (rowSide[k] >= 3) {
+        const y = (+k) * STEP * 2;
+        if (y > reach) reach = y;
+      }
+    });
+    /* ragged outline: curls and coils fringe the edge, a straight cut leaves it smooth */
+    let edge = 0;
+    const has = function (c) { return c >= 0 && c < blob.cells.length; };
+    const set = new Set(blob.cells);
+    blob.cells.forEach(function (c) {
+      const x = c % n, y = (c - x) / n;
+      if (!set.has(y * n + x - 1) || !set.has(y * n + x + 1) || !set.has((y - 1) * n + x) || !set.has((y + 1) * n + x)) edge++;
+    });
+    const perimeter = edge * STEP;
+    const areaPx = blob.count * STEP * STEP;
+    const ragged = areaPx > 0 ? perimeter / (2 * Math.sqrt(Math.PI * areaPx)) : 1;
+    const coverage = (blob.count * STEP * STEP) / (size * size);
+    if (bottom < 0) return { ok: false, coverage: coverage };
+    if (reach < 0) reach = Math.min(bottom, f.tragusY);
+    const relEar = (reach - f.tragusY) / (f.faceH || 1);
+    const area = (blob.count * STEP * STEP) / (Math.max(1, f.faceH) * Math.max(1, f.headW));
+    return {
+      ok: true, coverage: coverage, top: top, bottom: bottom, reach: reach,
+      relEar: relEar, area: area, ragged: ragged,
+      sideShare: sideCount / Math.max(1, blob.cells.length), crown: crown
+    };
+  }
+
+  function lengthOf(h) {
+    if (!h || !h.ok) return null;
+    const r = h.relEar;      // how far below the ear line the hair beside the face reaches
+    const a = h.area;        // how much hair there is against the size of the face
+    if (a < 0.15) return 'buzz';
+    if (r > 0.60) return 'long';
+    if (r > 0.10 && a < 0.50) return 'medium';
+    return 'short';
+  }
+
+  /* ---- texture: strand contrast, how much it runs one way, and how often it swings ---- */
+  function textureOf(pc, size, f, crown) {
+    const g = pc.getContext('2d');
+    const all = g.getImageData(0, 0, size, size).data;
+    const lum = function (i) { return 0.299 * all[i] + 0.587 * all[i + 1] + 0.114 * all[i + 2]; };
+    const gradAt = function (x, y) {
+      if (x < 2 || y < 2 || x > size - 3 || y > size - 3) return null;
+      const i = (y * size + x) * 4;
+      return { gx: lum(i + 8) - lum(i - 8), gy: lum(i + size * 4) - lum(i - size * 4) };
+    };
+    let n = 0, sum = 0, jxx = 0, jyy = 0, jxy = 0;
+    for (let i = 0; i < crown.length; i++) {
+      const p = crown[i];
+      const gr = gradAt(Math.round(p.x), Math.round(p.y));
+      if (!gr) continue;
+      sum += Math.hypot(gr.gx, gr.gy); jxx += gr.gx * gr.gx; jyy += gr.gy * gr.gy; jxy += gr.gx * gr.gy;
+      n++;
+    }
+    if (n < 60) return { ok: false };
+
+    /* same measure on the forehead, so lighting and camera quality cancel out */
+    const fy0 = Math.round(f.hairlineY + f.faceH * 0.20), fy1 = Math.round(f.hairlineY + f.faceH * 0.40);
+    const fx0 = Math.round((f.left + f.right) / 2 - f.headW * 0.30);
+    const fx1 = Math.round((f.left + f.right) / 2 + f.headW * 0.30);
+    let fn = 0, fsum = 0;
+    for (let y = fy0; y < fy1; y += 2) {
+      for (let x = fx0; x < fx1; x += 2) {
+        const gr = gradAt(x, y);
+        if (gr) { fsum += Math.hypot(gr.gx, gr.gy); fn++; }
+      }
+    }
+    const faceEnergy = fn ? fsum / fn : 1;
+    const energy = sum / n;
+    const tr = jxx + jyy;
+    const det = Math.sqrt(Math.max(0, (jxx - jyy) * (jxx - jyy) + 4 * jxy * jxy));
+    const coherence = tr > 0 ? det / tr : 0;
+
+    /* how much hard detail sits in the crown: frizz and curls break the light up, straight hair does not */
+    let edges = 0, strong = 0;
+    for (let i = 0; i < crown.length; i++) {
+      const p = crown[i];
+      const gr = gradAt(Math.round(p.x), Math.round(p.y));
+      if (!gr) continue;
+      const m = Math.hypot(gr.gx, gr.gy);
+      if (m > faceEnergy * 1.4) strong++;
+      if (m > faceEnergy * 2.2) edges++;
+    }
+    const strongShare = strong / Math.max(1, n);
+    const edgeShare = edges / Math.max(1, n);
+
+    return {
+      ok: true, energy: energy, faceEnergy: faceEnergy,
+      ratio: energy / Math.max(0.6, faceEnergy), coherence: coherence,
+      strongShare: strongShare, edgeShare: edgeShare
+    };
+  }
+
+  function hairType(t, h) {
+    const rag = (h && h.ragged) || 1;
+    if (!t || !t.ok) {
+      if (!h || !h.ok) return null;
+      return rag >= 2.4 ? 'curly' : 'straight';
+    }
+    if (rag >= 2.6 || (t.strongShare >= 0.34 && t.edgeShare >= 0.14)) return 'coily';
+    if (rag >= 1.9 || t.edgeShare >= 0.12) return 'curly';
+    if (rag >= 1.55 || t.coherence <= 0.40) return 'wavy';
+    return 'straight';
+  }
+
+  /* small picture for the screen: the photo with the hair area marked */
+  function preview(photo, maskCanvas, size, marks) {
+    const W = 460;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = W;
+    const g = c.getContext('2d');
+    const fit = coverFit(W, photo.width, photo.height);
+    g.drawImage(photo, fit.ox, fit.oy, photo.width * fit.sc, photo.height * fit.sc);
+    if (maskCanvas) {
+      const tint = document.createElement('canvas');
+      tint.width = W; tint.height = W;
+      const tg = tint.getContext('2d');
+      tg.drawImage(maskCanvas, 0, 0, W, W);
+      tg.globalCompositeOperation = 'source-in';
+      tg.fillStyle = 'rgba(255,255,255,.9)';
+      tg.fillRect(0, 0, W, W);
+      g.save();
+      g.globalAlpha = 0.34;
+      g.globalCompositeOperation = 'multiply';
+      g.drawImage(tint, 0, 0);
+      g.restore();
+    }
+    return c.toDataURL('image/jpeg', 0.78);
+  }
+
+  async function analyze(src, opts) {
+    opts = opts || {};
+    const size = opts.size || 760;
+    const img = await loadImage(src);
+    if (!img || !img.width) return { ok: false, reason: 'NO_IMAGE' };
+    const marks = await landmarksFor(img);
+    if (!marks) return { ok: false, reason: 'NO_FACE' };
+    const fit = coverFit(size, img.width, img.height);
+    const P = function (i) {
+      return { x: fit.ox + marks[i].x * img.width * fit.sc, y: fit.oy + marks[i].y * img.height * fit.sc };
+    };
+    const left = P(234), right = P(454);
+    const headW = dist(left, right);
+    if (!headW || headW < 40) return { ok: false, reason: 'NO_FACE' };
+    const top = P(10), chinPt = P(152);
+    const faceH = Math.abs(chinPt.y - top.y);
+    if (!faceH || faceH < 40) return { ok: false, reason: 'NO_FACE' };
+
+    const f = {
+      left: left.x, right: right.x, headW: headW,
+      chinY: chinPt.y, hairlineY: top.y, faceH: faceH,
+      tragusY: (left.y + right.y) / 2,
+      faceH_: faceH,
+      cheekW: headW,
+      jawW: dist(P(172), P(397)),
+      foreW: dist(P(103), P(332)),
+      chinW: dist(P(175), P(199))
+    };
+    const shape = faceShape(f);
+
+    /* the photo at working size, for texture */
+    const pc = document.createElement('canvas');
+    pc.width = size; pc.height = size;
+    pc.getContext('2d').drawImage(img, fit.ox, fit.oy, img.width * fit.sc, img.height * fit.sc);
+
+    let maskCanvas = null, cov = 0;
+    if (window.SB_HAIR && window.SB_HAIR.maskFor) {
+      try {
+        const m = await window.SB_HAIR.maskFor(img, size);
+        maskCanvas = m.canvas; cov = m.coverage;
+      } catch (e) { maskCanvas = null; }
+    }
+    if (!maskCanvas) return { ok: false, reason: 'NO_MASK', face: shape.shape };
+
+    const blob = hairBlob(maskCanvas, size, f);
+    const hair = hairFrom(blob, size, f);
+    const tex = hair.ok ? textureOf(pc, size, f, hair.crown) : null;
+    const type = hairType(tex, hair);
+
+    return {
+      ok: true,
+      face: shape.shape,
+      len: lengthOf(hair),
+      hair: type,
+      coverage: cov,
+      preview: preview(img, maskCanvas, size),
+      metrics: {
+        face: shape, hair: hair, texture: tex,
+        eye: { x: (P(33).x + P(263).x) / 2, y: (P(33).y + P(263).y) / 2 }
+      }
+    };
+  }
+
+  window.SB_READ = { analyze: analyze, landmarks: landmarksFor };
+})();

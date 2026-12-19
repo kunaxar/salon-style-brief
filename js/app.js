@@ -11,6 +11,7 @@
   let store = load();
   let draft = loadDraft();
   let tryon = null;
+  let reading = false;
 
   function load() {
     try {
@@ -306,7 +307,8 @@
   /* ---------------- shell ---------------- */
   function header(o) {
     o = o || {};
-    const dots = o.step ? '<div class="progress">' + [0, 1, 2, 3, 4].map(function (i) {
+    const n = o.steps || 5;
+    const dots = o.step ? '<div class="progress">' + Array.apply(null, Array(n)).map(function (_, i) {
       return '<i class="' + (i === o.step ? 'on' : (i < o.step ? 'done' : '')) + '"></i>';
     }).join('') + '</div>' : '';
     return '<div class="topbar">' +
@@ -328,12 +330,12 @@
       '<div class="welcome">' +
         '<div class="brandmark"><div class="dot">F</div><div class="who"><b>' + D.SALON.name + '</b>' + D.SALON.area + '</div></div>' +
         '<h1 class="display">Say it once,<br>before the chair.</h1>' +
-        '<p class="lede">Five quick questions. You get a style brief with three directions, the words to say to the barber, and a preview on your own photo.</p>' +
+        '<p class="lede">One photo, two quick questions. You get a style brief with three directions, the words to say to the barber, and a preview on your own photo.</p>' +
       '</div>' +
       '<div class="hero-art"><img src="img/salon.jpg" alt="At the chair"></div>' +
       '<div class="block">' +
         '<div class="steps">' +
-          '<div class="step"><div class="n">1</div><div><div class="t">Five questions</div><div class="d">Tap pictures, not paragraphs.</div></div></div>' +
+          '<div class="step"><div class="n">1</div><div><div class="t">One photo</div><div class="d">We read your hair and face from it.</div></div></div>' +
           '<div class="step"><div class="n">2</div><div><div class="t">See it on you</div><div class="d">Your photo, with the cut placed on it.</div></div></div>' +
           '<div class="step"><div class="n">3</div><div><div class="t">Share with the barber</div><div class="d">A brief with the exact words to use.</div></div></div>' +
         '</div>' +
@@ -365,6 +367,132 @@
     );
   }
 
+  const CAM_ART = '<svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="#17140f" stroke-width="2"><rect x="6" y="14" width="36" height="26" rx="6"/><circle cx="24" cy="27" r="8"/><path d="M17 14l3-5h8l3 5"/></svg>';
+  const GAL_ART = '<svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="#17140f" stroke-width="2"><rect x="6" y="10" width="36" height="28" rx="5"/><path d="M6 30l9-8 8 7 6-5 13 11"/><circle cx="32" cy="19" r="3"/></svg>';
+  const INFO_ART = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 5.2v.1" stroke-linecap="round"/></svg>';
+
+  function viewPhoto() {
+    if (!draft) return go('/');
+    screen(
+      '<div class="block">' +
+        '<h2 class="display">One photo, three answers</h2>' +
+        '<p class="lede">Take a photo of your head and shoulders, facing the light. We read your hair length, how it sits, and your face shape, so you skip three questions.</p>' +
+        '<div class="opts two" style="margin-top:16px">' +
+          '<button class="opt" data-act="read-photo" data-mode="camera"><div class="art" style="min-height:64px">' + CAM_ART + '</div>' +
+            '<div class="lbl">Take a photo</div><div class="sub">Front camera</div></button>' +
+          '<button class="opt" data-act="read-photo" data-mode="gallery"><div class="art" style="min-height:64px">' + GAL_ART + '</div>' +
+            '<div class="lbl">From gallery</div><div class="sub">A photo you already have</div></button>' +
+        '</div>' +
+        '<div class="notice" style="margin-top:14px">' + INFO_ART +
+          '<div>The photo stays on this phone. It is used to read your hair, and later to show a cut on you.</div></div>' +
+      '</div>' +
+      '<div class="grow"></div>' +
+      '<div class="footer-actions">' +
+        '<button class="linkbtn" data-act="read-manual">Skip, I will answer instead</button>' +
+      '</div>',
+      { title: 'Your photo', step: 0, steps: 3 }
+    );
+  }
+
+  function viewRead() {
+    if (!draft) return go('/');
+    const r = draft.read;
+    const rows = [
+      { key: 'len', label: 'Length', list: D.LENGTHS, from: 'photo' },
+      { key: 'hair', label: 'Hair', list: D.HAIR_TYPES, from: 'pick', note: 'One photo cannot tell this for sure. Pick the closest.' },
+      { key: 'face', label: 'Face shape', list: D.FACES, from: 'photo' }
+    ];
+    const missing = rows.filter(function (x) { return !draft.answers[x.key]; }).length;
+    const fail = draft.readFail;
+    screen(
+      '<div class="block">' +
+        '<h2 class="display">' + (fail ? 'We could not read that photo' : (r ? 'What your photo shows' : 'Reading your photo')) + '</h2>' +
+        '<p class="lede">' + (fail
+          ? 'Your face was not clear enough to read. Take another with your whole head in frame, or answer the three questions yourself.'
+          : (r ? 'Length and face shape come from the photo. Tap anything that is not right.' : 'Finding your face and your hair. This takes a few seconds.')) + '</p>' +
+        (draft.readShot ? '<div class="readshot"><img src="' + draft.readShot + '" alt="">' + (r || fail ? '' : '<span class="readspin"></span>') + '</div>' : '') +
+        (r ? '<div class="readlist">' + rows.map(function (x) {
+          const cur = draft.answers[x.key];
+          const on = draft.readEdit === x.key;
+          return '<div class="readrow' + (on ? ' open' : '') + '">' +
+            '<div class="rl">' + x.label + '</div>' +
+            '<button class="rv" data-act="read-edit" data-key="' + x.key + '">' + (cur ? labelOf(x.list, cur) : 'Set it') +
+              '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 3l5 5-5 5"/></svg></button>' +
+            (on ? '<div class="chips readpick">' + x.list.map(function (o) {
+              return '<button class="chip ' + (cur === o.id ? 'sel' : '') + '" data-act="read-set" data-key="' + x.key + '" data-id="' + o.id + '">' + o.label + '</button>';
+            }).join('') + '</div>' + (x.note ? '<p class="tiny readnote">' + x.note + '</p>' : '') : '') +
+          '</div>';
+        }).join('') + '</div>' : '') +
+        (r && !missing ? '<p class="tiny" style="margin-top:10px">Read from your photo. You can still change any of it.</p>' : '') +
+      '</div>' +
+      '<div class="grow"></div>' +
+      '<div class="footer-actions">' +
+        (fail
+          ? '<button class="btn accent" data-act="read-retake">Take another photo</button>' +
+            '<button class="linkbtn" data-act="read-manual">Answer the three questions</button>'
+          : '<button class="btn accent" data-act="read-confirm">' + (missing ? 'Continue' : 'Looks right, continue') + '</button>' +
+            '<button class="linkbtn" data-act="read-manual">Answer the questions myself</button>' +
+            (r ? '<button class="linkbtn" data-act="read-retake">Use a different photo</button>' : '')) +
+      '</div>',
+      { title: 'Your photo', step: 0, steps: 3 }
+    );
+    if (!r && !fail && draft.selfie) runRead();
+  }
+
+  function runRead() {
+    if (reading || !draft || !draft.selfie) return;
+    if (!window.SB_READ) { draft.readFail = 'NO_READER'; saveDraft(); render(); return; }
+    reading = true;
+    window.SB_READ.analyze(draft.selfie).then(function (res) {
+      reading = false;
+      if (!draft) return;
+      if (!res || !res.ok) {
+        draft.readFail = (res && res.reason) || 'FAIL';
+        saveDraft();
+        render();
+        return;
+      }
+      if (res.len) draft.answers.len = res.len;
+      if (res.face) draft.answers.face = res.face;
+      /* how the hair sits cannot be read from one photo with any confidence, so it stays a pick */
+      if (!draft.answers.hair) draft.readEdit = 'hair';
+      draft.read = { len: res.len, hair: res.hair, face: res.face, coverage: res.coverage };
+      draft.readShot = res.preview || draft.readShot || null;
+      draft.readFail = null;
+      saveDraft();
+      render();
+    }).catch(function () {
+      reading = false;
+      if (!draft) return;
+      draft.readFail = 'FAIL';
+      saveDraft();
+      render();
+    });
+  }
+
+  /* The last question's chips, ordered by what the photo and the matching cuts say. */
+  function suggestDislikes(read, service) {
+    const out = [];
+    const add = function (id) { if (id && out.indexOf(id) < 0) out.push(id); };
+    if (!read) return out;
+    if (read.hair === 'curly' || read.hair === 'coily') { add('sidesPuffy'); add('flat'); }
+    if (read.len === 'medium' || read.len === 'long') add('frontEyes');
+    if (read.len === 'buzz') add('tooShortTop');
+    if (read.hair === 'straight' && read.len !== 'buzz') add('flat');
+    try {
+      const top = recommend({ len: read.len, hair: read.hair, face: read.face, time: 'whatever', dislikes: [] }, service || 'haircut')[0];
+      if (top && top.tags) {
+        Object.keys(top.tags).sort(function (a, b) { return top.tags[b] - top.tags[a]; }).forEach(add);
+      }
+    } catch (e) {}
+    return out.slice(0, 3);
+  }
+
+  function qTitle(i) {
+    if (draft && draft.read) return 'Question ' + (i >= 4 ? 2 : 1) + ' of 2';
+    return 'Question ' + (i + 1) + ' of 5';
+  }
+
   function viewQuestion(i) {
     if (!draft) return go('/');
     if (i < D.QUESTIONS.length) {
@@ -386,23 +514,31 @@
             }).join('') +
           '</div>' +
         '</div>',
-        { title: 'Question ' + (i + 1) + ' of 5', step: i }
+        { title: qTitle(i), step: draft.read ? 1 : i, steps: draft.read ? 3 : 5 }
       );
     } else {
       const sel = draft.answers.dislikes || [];
+      const sugg = suggestDislikes(draft.read, draft.service);
+      const ordered = sugg.map(function (id) {
+        return D.DISLIKES.filter(function (d) { return d.id === id; })[0];
+      }).filter(Boolean).concat(D.DISLIKES.filter(function (d) { return sugg.indexOf(d.id) < 0; }));
       screen(
         '<div class="block">' +
           '<h2 class="display">What did you not like about your last cut?</h2>' +
-          '<p class="lede">Pick as many as apply. This is the part barbers usually never hear.</p>' +
+          '<p class="lede">' + (sugg.length
+            ? 'The first ones are picked from your photo. Add anything else that applies.'
+            : 'Pick as many as apply. This is the part barbers usually never hear.') + '</p>' +
           '<div class="chips">' +
-            D.DISLIKES.map(function (d) {
-              return '<button class="chip ' + (sel.indexOf(d.id) > -1 ? 'sel' : '') + '" data-act="dislike" data-id="' + d.id + '">' + d.label + '</button>';
+            ordered.map(function (d) {
+              const on = sel.indexOf(d.id) > -1;
+              const sg = sugg.indexOf(d.id) > -1;
+              return '<button class="chip ' + (on ? 'sel' : '') + (sg ? ' sugg' : '') + '" data-act="dislike" data-id="' + d.id + '">' + d.label + '</button>';
             }).join('') +
           '</div>' +
         '</div>' +
         '<div class="grow"></div>' +
         '<div class="footer-actions"><button class="btn" data-act="nav" data-to="/note">Continue</button></div>',
-        { title: 'Question 5 of 5', step: 4 }
+        { title: qTitle(4), step: draft.read ? 2 : 4, steps: draft.read ? 3 : 5 }
       );
     }
   }
@@ -576,6 +712,7 @@
       uploads: draft.uploads || [],
       selfie: draft.selfie,
       shot: draft.shot,
+      read: draft.read || null,
       dirs: dirs,
       status: 'new'
     });
@@ -956,6 +1093,8 @@
     tryon = null;
     if (!parts.length) return viewWelcome();
     if (parts[0] === 'service') return viewService();
+    if (parts[0] === 'photo') return viewPhoto();
+    if (parts[0] === 'read') return viewRead();
     if (parts[0] === 'q') return viewQuestion(parseInt(parts[1] || '0', 10));
     if (parts[0] === 'note') return viewNote();
     if (parts[0] === 'photos') return viewPhotos();
@@ -977,7 +1116,7 @@
 
   /* ---------------- actions ---------------- */
   function newDraft(service) {
-    return { service: service, answers: { len: null, hair: null, face: null, time: null, dislikes: [], note: '' }, refs: [], selfie: null, shot: null, tryonStyle: null };
+    return { service: service, answers: { len: null, hair: null, face: null, time: null, dislikes: [], note: '' }, refs: [], selfie: null, shot: null, tryonStyle: null, read: null, readShot: null, readFail: null, readEdit: null };
   }
 
   document.addEventListener('change', function (e) {
@@ -1003,9 +1142,62 @@
     if (act === 'service') {
       draft = newDraft(id);
       saveDraft();
+      go('/photo');
+      return;
+    }
+    if (act === 'read-photo') {
+      const mode = el.getAttribute('data-mode');
+      pickFile(mode, false, function (dataUrl) {
+        if (!draft) return;
+        draft.selfie = dataUrl;
+        draft.read = null;
+        draft.readShot = null;
+        draft.readFail = null;
+        draft.readEdit = null;
+        saveDraft();
+        go('/read');
+      });
+      return;
+    }
+    if (act === 'read-edit') {
+      const key = el.getAttribute('data-key');
+      draft.readEdit = draft.readEdit === key ? null : key;
+      render();
+      return;
+    }
+    if (act === 'read-set') {
+      const key = el.getAttribute('data-key');
+      draft.answers[key] = id;
+      draft.readEdit = null;
+      saveDraft();
+      render();
+      return;
+    }
+    if (act === 'read-confirm') {
+      if (!draft.answers.hair) {
+        draft.readEdit = 'hair';
+        render();
+        toast('Pick how your hair sits');
+        return;
+      }
+      const order = ['len', 'face'];
+      for (let k = 0; k < order.length; k++) {
+        if (!draft.answers[order[k]]) { go('/q/' + (order[k] === 'len' ? 0 : 2)); return; }
+      }
+      go('/q/3');
+      return;
+    }
+    if (act === 'read-manual') {
+      if (draft) {
+        draft.read = null;
+        draft.readEdit = null;
+        draft.readFail = null;
+        saveDraft();
+      }
       go('/q/0');
       return;
     }
+    if (act === 'read-retake') { go('/photo'); return; }
     if (act === 'answer') {
       const key = el.getAttribute('data-key');
       draft.answers[key] = id;
