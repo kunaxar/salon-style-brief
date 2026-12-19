@@ -520,7 +520,12 @@
       tryon = window.SB_TRYON.mount(wrap, {
         photo: draft.selfie, styleId: chosen, color: color,
         onStatus: function (st) {
-          if (!statusEl || st !== 'failed') return;
+          if (!statusEl || st === 'done') return;
+          if (st === 'NO_HAIR') {
+            statusEl.textContent = 'We could not find your hair in this photo. Drag the shape onto your head, or use a photo with your hair clearly in frame.';
+            return;
+          }
+          if (st !== 'failed') return;
           statusEl.textContent = 'We could not find your face in this photo. Drag the shape onto your head.';
         },
         onApplied: function (st) {
@@ -1193,7 +1198,7 @@
       const done = files.length;
       let n = 0;
       files.forEach(function (f, i) {
-        downscale(f, 720).then(function (url) {
+        downscale(f, 1024).then(function (url) {
           cb(url, i);
           n++;
           if (n === done) input.remove();
