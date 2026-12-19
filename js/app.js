@@ -398,7 +398,7 @@
     if (!draft) return go('/');
     const r = draft.read;
     const rows = [
-      { key: 'len', label: 'Length', list: D.LENGTHS, from: 'photo' },
+      { key: 'len', label: 'Length', list: D.LENGTHS, from: 'pick', note: 'The hair was hard to see in this photo. Pick the closest.' },
       { key: 'hair', label: 'Hair', list: D.HAIR_TYPES, from: 'pick', note: 'One photo cannot tell this for sure. Pick the closest.' },
       { key: 'face', label: 'Face shape', list: D.FACES, from: 'pick', note: 'One photo cannot tell this for sure. Pick the closest.' }
     ];
@@ -461,14 +461,16 @@
         render();
         return;
       }
-      if (res.len) draft.answers.len = res.len;
+      if (res.len && (res.lenConfidence || 0) >= 0.5) draft.answers.len = res.len;
+      else if (res.len) draft.readEdit = 'len';
       /* face shape and hair are only filled in when the reading is sure of itself;
          otherwise the customer picks, with the photo's guess listed first */
       if (res.face && (res.faceConfidence || 0) >= 0.6) draft.answers.face = res.face;
       if (res.hair && (res.hairConfidence || 0) >= 0.6) draft.answers.hair = res.hair;
-      if (!draft.answers.face) draft.readEdit = 'face';
+      if (!draft.answers.len) draft.readEdit = 'len';
+      else if (!draft.answers.face) draft.readEdit = 'face';
       else if (!draft.answers.hair) draft.readEdit = 'hair';
-      draft.read = { len: res.len, hair: res.hair, face: res.face, coverage: res.coverage,
+      draft.read = { len: res.len, hair: res.hair, face: res.face, coverage: res.coverage, lenConfidence: res.lenConfidence || 0,
                      faceConfidence: res.faceConfidence || 0, hairConfidence: res.hairConfidence || 0 };
       draft.readShot = res.preview || draft.readShot || null;
       draft.readFail = null;
