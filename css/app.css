@@ -266,3 +266,22 @@ textarea.field{resize:none;min-height:84px;line-height:1.4}
 .asked .say{background:none;padding:0;border-radius:0}
 .briefrow .sub{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .lastphoto img{object-position:50% 20%}
+
+/* ---- what the photo shows ---- */
+.readshot{position:relative;margin-top:16px;border-radius:16px;overflow:hidden;background:#1c1710;aspect-ratio:1/1;border:1px solid var(--line)}
+.readshot img{width:100%;height:100%;object-fit:cover;display:block}
+.readspin{position:absolute;inset:0;display:grid;place-items:center}
+.readspin:after{content:"";width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.3);border-top-color:#fff;animation:spin 900ms linear infinite}
+.readlist{margin-top:14px;border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden;box-shadow:var(--shadow)}
+.readrow{display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line-2)}
+.readrow:last-child{border-bottom:0}
+.readrow .rl{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.readrow .rv{display:inline-flex;align-items:center;gap:6px;background:none;border:0;font:inherit;font-size:16px;font-weight:600;color:var(--ink);padding:2px 0;cursor:pointer}
+.readrow .rv svg{width:13px;height:13px;color:var(--muted);transition:transform .15s}
+.readrow.open .rv svg{transform:rotate(90deg)}
+.readrow.open{background:#fcf9f3}
+.readpick{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.readpick .chip{padding:8px 12px;font-size:13.5px}
+.chip.sugg{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.chip.sugg.sel{border-color:var(--ink);color:#fff;background:var(--ink)}
+.readnote{grid-column:1 / -1;margin:6px 0 0;line-height:1.35}
