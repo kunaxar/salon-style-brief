@@ -1,0 +1,1041 @@
+/* App shell: state, routing and every screen. */
+(function () {
+  const D = window.SB_DATA;
+  const SH = window.SB_SHARE;
+  const app = document.getElementById('app');
+  const toastEl = document.getElementById('toast');
+  const KEY = 'sb.v1';
+  const DRAFT_KEY = 'sb.draft';
+
+  /* ---------------- state ---------------- */
+  let store = load();
+  let draft = loadDraft();
+  let tryon = null;
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return { briefs: [], seeded: false };
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(store)); }
+    catch (e) { toast('This phone is out of storage. Remove a saved photo and try again.'); }
+  }
+  function loadDraft() {
+    try {
+      const raw = sessionStorage.getItem(DRAFT_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return null;
+  }
+  function saveDraft() {
+    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch (e) {}
+  }
+  function clearDraft() {
+    draft = null;
+    try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
+  }
+  function uid() { return 'b' + Math.random().toString(36).slice(2, 8); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('on');
+    clearTimeout(toastEl._t);
+    toastEl._t = setTimeout(function () { toastEl.classList.remove('on'); }, 2400);
+  }
+
+  /* ---------------- recommendations ---------------- */
+  function scoreStyle(s, a) {
+    let n = 0;
+    if (s.faces && s.faces.indexOf(a.face) > -1) n += 3;
+    if (s.hair && s.hair.indexOf(a.hair) > -1) n += 2;
+    if (s.len && s.len.indexOf(a.len) > -1) n += 2; else n -= 3;
+    if (s.time && s.time.indexOf(a.time) > -1) n += 2;
+    (a.dislikes || []).forEach(function (d) {
+      if (s.tags && s.tags[d]) n -= s.tags[d];
+    });
+    return n;
+  }
+
+  function recommend(a, service) {
+    const pool = D.stylesFor(service).map(function (s) { return { s: s, n: scoreStyle(s, a) }; });
+    pool.sort(function (x, y) { return y.n - x.n; });
+    const picks = [pool[0]];
+    const otherFam = pool.filter(function (p) { return p.s.family !== pool[0].s.family; });
+    if (otherFam.length) picks.push(otherFam[0]);
+    for (let i = 1; i < pool.length && picks.length < 3; i++) {
+      if (picks.indexOf(pool[i]) === -1) picks.push(pool[i]);
+    }
+    return picks.slice(0, 3).map(function (p) { return p.s; });
+  }
+
+  /* ---------------- demo content ---------------- */
+  function atToday(h, m, dayOffset) {
+    const d = new Date();
+    d.setDate(d.getDate() + (dayOffset || 0));
+    d.setHours(h, m, 0, 0);
+    return d.getTime();
+  }
+
+  function makeBrief(o) {
+    const dirs = o.dirs || recommend(o.answers, o.service).map(function (s) { return s.id; });
+    return {
+      id: o.id || uid(),
+      createdAt: o.createdAt || Date.now(),
+      service: o.service,
+      answers: o.answers,
+      refs: o.refs || [],
+      selfie: o.selfie || null,
+      shot: o.shot || null,
+      dirs: dirs,
+      status: o.status || 'new',
+      before: o.before || null,
+      after: o.after || null,
+      resultNote: o.resultNote || '',
+      demo: !!o.demo,
+      code: o.code || null
+    };
+  }
+
+  function seed() {
+    if (store.seeded) return;
+    store.seeded = true;
+    const a1 = { len: 'medium', hair: 'wavy', face: 'round', time: '2to5', dislikes: ['sidesPuffy', 'frontEyes'], note: 'Nothing too sharp on the sides.' };
+    const a2 = { len: 'short', hair: 'straight', face: 'oval', time: 'under2', dislikes: ['fadeUneven'], note: '' };
+    const a3 = { len: 'short', hair: 'curly', face: 'square', time: '2to5', dislikes: ['flat'], note: '' };
+    const a4 = { len: 'medium', hair: 'straight', face: 'long', time: '5to15', dislikes: ['nothing'], note: 'Wedding on Sunday.' };
+    const a5 = { len: 'short', hair: 'wavy', face: 'oval', time: '2to5', dislikes: ['nothing'], note: '' };
+
+    store.briefs = [
+      makeBrief({ service: 'haircut', answers: a1, refs: ['curtain', 'quiff'], createdAt: atToday(10, 20, 0), status: 'new', demo: true }),
+      makeBrief({ service: 'beard', answers: a2, refs: ['boxed'], createdAt: atToday(12, 5, 0), status: 'seen', demo: true }),
+      makeBrief({ service: 'haircut', answers: a3, refs: ['curlytop'], createdAt: atToday(14, 40, 0), status: 'done', demo: true, before: 'img/r2-b.jpg', after: 'img/curlytop.jpg', resultNote: 'Low fade, curls shaped dry.' }),
+      makeBrief({ service: 'haircut', answers: a4, refs: ['curtain'], createdAt: atToday(18, 10, -1), status: 'done', demo: true, before: 'img/r4-b.jpg', after: 'img/curtain.jpg', resultNote: 'Curtain with a middle part, ends layered.' }),
+      makeBrief({ service: 'haircut', answers: a5, refs: ['crop'], createdAt: atToday(16, 30, -2), status: 'done', demo: true, before: 'img/r3-b.jpg', after: 'img/crop.jpg', resultNote: 'Crop on top, tapered sides, beard lined.' })
+    ];
+    save();
+  }
+
+  /* ---------------- shared links ---------------- */
+  function encodeBrief(b) {
+    const compact = {
+      v: 1, s: b.service, a: b.answers, d: b.dirs, r: b.refs, t: b.createdAt, n: b.answers.note || ''
+    };
+    const json = JSON.stringify(compact);
+    return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function decodeBrief(code) {
+    try {
+      const b64 = code.replace(/-/g, '+').replace(/_/g, '/');
+      const json = decodeURIComponent(escape(atob(b64)));
+      const c = JSON.parse(json);
+      if (!c || !c.s) return null;
+      return makeBrief({
+        service: c.s,
+        answers: { len: c.a[0], hair: c.a[1], face: c.a[2], time: c.a[3], dislikes: c.a[4] || [], note: c.n || '' },
+        dirs: c.d, refs: c.r || [], createdAt: c.t || Date.now(), code: code, demo: false
+      });
+    } catch (e) { return null; }
+  }
+  function briefLink(b) {
+    const base = location.origin + location.pathname;
+    return base + '#/b/' + (b.code || encodeBrief(b));
+  }
+  function briefText(b) {
+    const s = D.style(b.dirs[0]);
+    const lines = [];
+    lines.push('Style brief for ' + D.SALON.name);
+    lines.push('');
+    lines.push('Service: ' + serviceName(b.service));
+    lines.push('Hair: ' + labelOf(D.LENGTHS, b.answers.len) + ', ' + labelOf(D.HAIR_TYPES, b.answers.hair));
+    lines.push('Face: ' + labelOf(D.FACES, b.answers.face) + ' · Morning styling: ' + labelOf(D.TIMES, b.answers.time));
+    lines.push('');
+    b.dirs.forEach(function (id, i) {
+      const st = D.style(id);
+      lines.push((i + 1) + '. ' + st.name);
+      lines.push('   Say: ' + st.say);
+    });
+    if (b.answers.note) lines.push('', 'Note: ' + b.answers.note);
+    lines.push('', 'Open the brief: ' + briefLink(b));
+    return lines.join('\n');
+  }
+
+  /* ---------------- helpers ---------------- */
+  function labelOf(list, id) {
+    const f = list.filter(function (x) { return x.id === id; })[0];
+    return f ? f.label : '';
+  }
+  function serviceName(id) {
+    const s = D.SERVICES.filter(function (x) { return x.id === id; })[0];
+    return s ? s.name : id;
+  }
+  function briefById(id) {
+    return store.briefs.filter(function (b) { return b.id === id; })[0];
+  }
+  function isToday(ts) {
+    const d = new Date(ts), n = new Date();
+    return d.getDate() === n.getDate() && d.getMonth() === n.getMonth() && d.getFullYear() === n.getFullYear();
+  }
+  function summaryOf(b) {
+    return [labelOf(D.LENGTHS, b.answers.len), labelOf(D.HAIR_TYPES, b.answers.hair), labelOf(D.FACES, b.answers.face)]
+      .filter(Boolean).join(' · ');
+  }
+  function refImg(ref, uploads) {
+    if (!ref) return '';
+    if (ref.indexOf('upload:') === 0) {
+      const i = parseInt(ref.split(':')[1], 10);
+      const list = uploads || (draft && draft.uploads) || [];
+      return list[i] || '';
+    }
+    const st = D.style(ref);
+    return st ? st.img : '';
+  }
+  function thumbOf(b) {
+    if (b.shot) return b.shot;
+    if (b.refs && b.refs.length) return refImg(b.refs[0], b.uploads);
+    return D.style(b.dirs[0]).img;
+  }
+  function downscale(file, maxSide) {
+    return new Promise(function (res, rej) {
+      const fr = new FileReader();
+      fr.onload = function () {
+        const img = new Image();
+        img.onload = function () {
+          const s = Math.min(1, maxSide / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * s);
+          c.height = Math.round(img.height * s);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          res(c.toDataURL('image/jpeg', 0.78));
+        };
+        img.onerror = rej;
+        img.src = fr.result;
+      };
+      fr.onerror = rej;
+      fr.readAsDataURL(file);
+    });
+  }
+
+  /* ---------------- shell ---------------- */
+  function header(o) {
+    o = o || {};
+    const dots = o.step ? '<div class="progress">' + [0, 1, 2, 3, 4].map(function (i) {
+      return '<i class="' + (i === o.step ? 'on' : (i < o.step ? 'done' : '')) + '"></i>';
+    }).join('') + '</div>' : '';
+    return '<div class="topbar">' +
+      (o.back === false ? '<div class="spacer"></div>' : '<button class="back" data-act="back" aria-label="Back"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg></button>') +
+      '<div class="title">' + esc(o.title === undefined ? D.SALON.name : o.title) + '</div>' +
+      (dots || '<div class="spacer"></div>') +
+      '</div>';
+  }
+
+  function screen(inner, o) {
+    o = o || {};
+    app.innerHTML = header(o) + '<div class="screen">' + inner + '</div>';
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------------- views ---------------- */
+  function viewWelcome() {
+    screen(
+      '<div class="welcome">' +
+        '<div class="brandmark"><div class="dot">F</div><div class="who"><b>' + D.SALON.name + '</b>' + D.SALON.area + '</div></div>' +
+        '<h1 class="display">Say it once,<br>before the chair.</h1>' +
+        '<p class="lede">Five quick questions. You get a style brief with three directions, the words to say to the barber, and a preview on your own photo.</p>' +
+      '</div>' +
+      '<div class="hero-art"><img src="img/salon.jpg" alt="At the chair"></div>' +
+      '<div class="block">' +
+        '<div class="steps">' +
+          '<div class="step"><div class="n">1</div><div><div class="t">Five questions</div><div class="d">Tap pictures, not paragraphs.</div></div></div>' +
+          '<div class="step"><div class="n">2</div><div><div class="t">See it on you</div><div class="d">Your photo, with the cut placed on it.</div></div></div>' +
+          '<div class="step"><div class="n">3</div><div><div class="t">Share with the barber</div><div class="d">A brief with the exact words to use.</div></div></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="grow"></div>' +
+      '<div class="footer-actions">' +
+        '<button class="btn accent" data-act="nav" data-to="/service">Start my brief</button>' +
+        '<div class="small center" style="margin-top:2px">About two minutes · no sign-in</div>' +
+        '<button class="linkbtn" data-act="nav" data-to="/barber">I am the barber</button>' +
+      '</div>',
+      { back: false, title: '' }
+    );
+  }
+
+  function viewService() {
+    screen(
+      '<div class="block">' +
+        '<h2 class="display">What are you here for?</h2>' +
+        '<p class="lede">One service at a time. You can do another brief after.</p>' +
+        '<div class="opts">' +
+          D.SERVICES.map(function (s) {
+            return '<button class="opt" data-act="service" data-id="' + s.id + '">' +
+              '<div class="art">' + s.art + '</div>' +
+              '<div class="lbl">' + s.name + '</div><div class="sub">' + s.sub + '</div></button>';
+          }).join('') +
+        '</div>' +
+      '</div>',
+      { title: 'Service', step: 0 }
+    );
+  }
+
+  function viewQuestion(i) {
+    if (!draft) return go('/');
+    if (i < D.QUESTIONS.length) {
+      const q = D.QUESTIONS[i];
+      const cols = q.cols === 3 ? 'three' : 'two';
+      const cur = draft.answers[q.key];
+      screen(
+        '<div class="block">' +
+          '<h2 class="display">' + q.title + '</h2>' +
+          '<p class="lede">' + q.sub + '</p>' +
+          '<div class="opts ' + cols + '">' +
+            q.options.map(function (o) {
+              return '<button class="opt ' + (cur === o.id ? 'sel' : '') + '" data-act="answer" data-key="' + q.key + '" data-id="' + o.id + '">' +
+                '<span class="tick"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5l2.5 2.5L10 3.5"/></svg></span>' +
+                '<div class="art">' + o.art + '</div>' +
+                '<div class="lbl">' + o.label + '</div>' +
+                (o.sub ? '<div class="sub">' + o.sub + '</div>' : '') +
+                '</button>';
+            }).join('') +
+          '</div>' +
+        '</div>',
+        { title: 'Question ' + (i + 1) + ' of 5', step: i }
+      );
+    } else {
+      const sel = draft.answers.dislikes || [];
+      screen(
+        '<div class="block">' +
+          '<h2 class="display">What did you not like about your last cut?</h2>' +
+          '<p class="lede">Pick as many as apply. This is the part barbers usually never hear.</p>' +
+          '<div class="chips">' +
+            D.DISLIKES.map(function (d) {
+              return '<button class="chip ' + (sel.indexOf(d.id) > -1 ? 'sel' : '') + '" data-act="dislike" data-id="' + d.id + '">' + d.label + '</button>';
+            }).join('') +
+          '</div>' +
+        '</div>' +
+        '<div class="grow"></div>' +
+        '<div class="footer-actions"><button class="btn" data-act="nav" data-to="/note">Continue</button></div>',
+        { title: 'Question 5 of 5', step: 4 }
+      );
+    }
+  }
+
+  function viewNote() {
+    if (!draft) return go('/');
+    screen(
+      '<div class="block">' +
+        '<h2 class="display">Anything else?</h2>' +
+        '<p class="lede">One line is enough. An occasion, a photo you saw, something the last barber did.</p>' +
+        '<div style="margin-top:18px"><input class="field" id="note" maxlength="120" placeholder="Optional" value="' + esc(draft.answers.note || '') + '"></div>' +
+      '</div>' +
+      '<div class="grow"></div>' +
+      '<div class="footer-actions">' +
+        '<button class="btn accent" data-act="note-next">Continue</button>' +
+        '<button class="linkbtn" data-act="note-skip">Skip this</button>' +
+      '</div>',
+      { title: 'Anything else', step: 4 }
+    );
+  }
+
+  function viewPhotos() {
+    if (!draft) return go('/');
+    const lib = D.stylesFor(draft.service);
+    const refs = draft.refs || [];
+    screen(
+      '<div class="block">' +
+        '<h2 class="display">Show us what you like</h2>' +
+        '<p class="lede">Add a photo from your phone, or pick up to three from the salon library.</p>' +
+        '<div style="margin-top:16px"><button class="addphoto" data-act="upload-ref">' +
+          '<span class="plus"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></span>' +
+          '<span style="font-size:14px;font-weight:600">Add a photo from your phone</span>' +
+          '<span class="tiny">Screenshots from Instagram work too</span>' +
+        '</button></div>' +
+        (refs.length ? '<div class="thumbrow">' + refs.map(function (r, i) {
+          return '<div class="t"><img src="' + refImg(r) + '" alt=""><button data-act="remove-ref" data-i="' + i + '">×</button></div>';
+        }).join('') + '</div>' : '') +
+        '<div class="divider"></div>' +
+        '<div class="between"><p class="small" style="font-weight:600;color:var(--ink)">From the salon library</p><p class="tiny">' + refs.length + ' of 3 picked</p></div>' +
+        '<div class="photo-grid">' +
+          lib.map(function (s) {
+            const idx = refs.indexOf(s.id);
+            return '<button class="pick ' + (idx > -1 ? 'sel' : '') + '" data-act="pick-ref" data-id="' + s.id + '">' +
+              '<img src="' + s.img + '" alt="' + s.name + '" loading="lazy">' +
+              (idx > -1 ? '<span class="num">' + (idx + 1) + '</span>' : '') +
+              '</button>';
+          }).join('') +
+        '</div>' +
+      '</div>' +
+      '<div class="grow"></div>' +
+      '<div class="footer-actions">' +
+        '<button class="btn accent" data-act="nav" data-to="/tryon">Next</button>' +
+        '<button class="linkbtn" data-act="nav" data-to="/tryon">Skip, I have nothing to show</button>' +
+      '</div>',
+      { title: 'Reference photos', step: 4 }
+    );
+  }
+
+  function viewTryOn() {
+    if (!draft) return go('/');
+    const styles = D.stylesFor(draft.service);
+    const chosen = draft.tryonStyle || styles[0].id;
+    const color = (D.style(chosen) || {}).hairColor || null;
+    screen(
+      '<div class="block" style="padding-bottom:8px">' +
+        '<h2 class="display">See it on you</h2>' +
+        '<p class="lede">Take a photo or pick one from your gallery. The style goes on your head automatically, and you can drag, pinch or rotate to adjust it.</p>' +
+        (draft.selfie ? '' :
+          '<div class="opts two" style="margin-top:16px">' +
+            '<button class="opt" data-act="selfie" data-mode="camera"><div class="art" style="min-height:64px">' +
+              '<svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="#17140f" stroke-width="2"><rect x="6" y="14" width="36" height="26" rx="6"/><circle cx="24" cy="27" r="8"/><path d="M17 14l3-5h8l3 5"/></svg></div>' +
+              '<div class="lbl">Take a photo</div><div class="sub">Front camera</div></button>' +
+            '<button class="opt" data-act="selfie" data-mode="gallery"><div class="art" style="min-height:64px">' +
+              '<svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="#17140f" stroke-width="2"><rect x="6" y="10" width="36" height="28" rx="5"/><path d="M6 30l9-8 8 7 6-5 13 11"/><circle cx="32" cy="19" r="3"/></svg></div>' +
+              '<div class="lbl">From gallery</div><div class="sub">A photo you already have</div></button>' +
+          '</div>' +
+          '<div class="notice" style="margin-top:14px">' +
+            '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 5.2v.1" stroke-linecap="round"/></svg>' +
+            '<div>The outline shows the shape and where it sits, not the finished hair.</div>' +
+          '</div>'
+        ) +
+        (draft.selfie ?
+          '<div class="tryon-top">' +
+            '<button class="chip-toggle" data-act="tryon-toggle" id="tryon-toggle"><span class="dot"></span>Style on</button>' +
+          '</div>' +
+          '<div class="canvas-wrap" id="canvas-wrap"></div>' +
+          '<div class="tryon-tools">' +
+            '<button class="btn small soft" data-act="tryon-nudge" data-kind="smaller">− Size</button>' +
+            '<button class="btn small soft" data-act="tryon-nudge" data-kind="bigger">+ Size</button>' +
+            '<button class="btn small soft" data-act="tryon-nudge" data-kind="ccw">↺</button>' +
+            '<button class="btn small soft" data-act="tryon-nudge" data-kind="cw">↻</button>' +
+            '<button class="btn small soft" data-act="tryon-reset">Reset</button>' +
+          '</div>' +
+          '<div class="stylerow">' + styles.map(function (s) {
+            return '<button class="styleswatch ' + (s.id === chosen ? 'sel' : '') + '" data-act="tryon-style" data-id="' + s.id + '">' +
+              '<span class="prev"><img src="' + s.img + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block"></span>' +
+              '<span class="nm">' + s.name + '</span></button>';
+          }).join('') + '</div>' +
+          '<p class="tiny center" id="tryon-status" style="margin-top:6px">Placing the style over your head…</p>' +
+          '<p class="tiny center" style="margin-top:4px;opacity:.8">This is a sketch of the shape, not a preview of the finished hair. Your result depends on your hair texture and length, and the barber has the final say.</p>'
+        : '') +
+      '</div>' +
+      '<div class="grow"></div>' +
+      '<div class="footer-actions">' +
+        (draft.selfie
+          ? '<button class="btn accent" data-act="tryon-done">Use this preview</button>' +
+            '<button class="linkbtn" data-act="selfie-retake">Change photo</button>'
+          : '<button class="linkbtn" data-act="nav" data-to="/making">Skip the preview</button>') +
+      '</div>',
+      { title: 'Preview', step: 4 }
+    );
+    if (draft.selfie) {
+      const wrap = document.getElementById('canvas-wrap');
+      const statusEl = document.getElementById('tryon-status');
+      tryon = window.SB_TRYON.mount(wrap, {
+        photo: draft.selfie, styleId: chosen, color: color,
+        onStatus: function (st) {
+          if (!statusEl) return;
+          statusEl.textContent = st === 'done'
+            ? 'Placed over your head. Drag or pinch to adjust it.'
+            : 'We could not find your face in this photo. Drag the shape onto your head.';
+        }
+      });
+    }
+  }
+
+  function viewMaking() {
+    if (!draft) return go('/');
+    screen(
+      '<div class="making">' +
+        '<div class="spin"></div>' +
+        '<div><h2 class="display">Building your brief</h2><p class="lede" style="margin-top:6px">Matching your answers to the cuts that work for them.</p></div>' +
+        '<div class="lines"><div data-line="0">Reading your answers</div><div data-line="1">Matching face shape and hair type</div><div data-line="2">Writing what to say to the barber</div></div>' +
+      '</div>',
+      { title: 'Style brief', back: false, step: 4 }
+    );
+    const lines = app.querySelectorAll('.lines div');
+    let i = 0;
+    const t = setInterval(function () {
+      if (i < lines.length) lines[i].classList.add('on');
+      i++;
+    }, 520);
+    setTimeout(function () {
+      clearInterval(t);
+      finishBrief();
+    }, 1750);
+  }
+
+  function finishBrief() {
+    const dirs = recommend(draft.answers, draft.service).map(function (s) { return s.id; });
+    const b = makeBrief({
+      service: draft.service,
+      answers: draft.answers,
+      refs: draft.refs,
+      uploads: draft.uploads || [],
+      selfie: draft.selfie,
+      shot: draft.shot,
+      dirs: dirs,
+      status: 'new'
+    });
+    b.code = encodeBrief(b);
+    store.briefs.unshift(b);
+    save();
+    clearDraft();
+    go('/brief/' + b.id);
+  }
+
+  function answerChips(b) {
+    const items = [
+      serviceName(b.service),
+      labelOf(D.LENGTHS, b.answers.len),
+      labelOf(D.HAIR_TYPES, b.answers.hair),
+      labelOf(D.FACES, b.answers.face) + ' face',
+      labelOf(D.TIMES, b.answers.time)
+    ].filter(Boolean);
+    return items.map(function (t) { return '<span class="chip static">' + t + '</span>'; }).join('');
+  }
+
+  function dirBlocks(b, opts) {
+    opts = opts || {};
+    return b.dirs.map(function (id, i) {
+      const s = D.style(id);
+      return '<div class="dir">' +
+        '<div class="top">' +
+          '<div class="pic"><img src="' + s.img + '" alt="' + s.name + '"></div>' +
+          '<div style="min-width:0">' +
+            '<p class="eyebrow">Direction ' + (i + 1) + '</p>' +
+            '<p class="name" style="margin-top:4px">' + s.name + '</p>' +
+            '<p class="why">' + s.why + '</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="say"><div class="k">Say this to the barber</div><p>' + esc(s.say) + '</p>' +
+          (opts.copy === false ? '' : '<div class="copy"><button class="btn small ghost" data-act="copy-say" data-id="' + s.id + '">Copy</button></div>') +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  function compareStrip(b) {
+    const cells = [{ img: b.shot || b.selfie, tag: 'You', you: true }].concat(
+      b.dirs.map(function (id) { const s = D.style(id); return { img: s.img, tag: s.name }; })
+    );
+    if (!b.shot && !b.selfie) return '';
+    return '<div class="compare">' + cells.map(function (c) {
+      return '<div class="cell ' + (c.you ? 'you' : '') + '"><img src="' + c.img + '" alt=""><span class="tag">' + c.tag + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function viewBrief(id) {
+    const b = briefById(id);
+    if (!b) return go('/');
+    screen(
+      '<div class="block" style="padding-top:14px">' +
+        '<p class="eyebrow">' + D.SALON.name + ' · ' + SH.timeLabel(b.createdAt) + '</p>' +
+        '<h1 class="display" style="margin-top:6px;font-size:30px">Your style brief</h1>' +
+        '<div class="chips">' + answerChips(b) + '</div>' +
+        (b.answers.note ? '<p class="small" style="margin-top:12px">Your note: “' + esc(b.answers.note) + '”</p>' : '') +
+      '</div>' +
+      '<div class="card"><div class="pad">' +
+        '<div class="between"><p class="eyebrow">Three directions</p><p class="tiny">For the barber</p></div>' +
+        '<div style="margin-top:14px">' + dirBlocks(b) + '</div>' +
+      '</div></div>' +
+      (b.shot || b.selfie ? '<div class="card" style="margin-top:14px"><div class="pad">' +
+        '<p class="eyebrow">Your photo next to the references</p>' +
+        compareStrip(b) +
+        '<p class="tiny" style="margin-top:10px">Preview is approximate. The final result depends on your hair texture and length.</p>' +
+      '</div></div>' : '') +
+      '<div class="footer-actions">' +
+        '<button class="btn accent" data-act="share-brief" data-id="' + b.id + '">Send to my barber on WhatsApp</button>' +
+        (b.shot || b.selfie ? '<button class="btn ghost" data-act="share-compare" data-id="' + b.id + '">Share the photo comparison</button>' : '') +
+        '<div class="row" style="gap:10px">' +
+          '<button class="btn ghost" data-act="save-image" data-id="' + b.id + '">Save as image</button>' +
+          '<button class="btn ghost" data-act="copy-link" data-id="' + b.id + '">Copy link</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="footer-note">Show this at the counter, or send it ahead. The barber sees the same brief.</div>',
+      { title: 'Style brief', back: false }
+    );
+  }
+
+  function viewBarber() {
+    const list = store.briefs.slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
+    const today = list.filter(function (b) { return isToday(b.createdAt); });
+    const older = list.filter(function (b) { return !isToday(b.createdAt); }).slice(0, 6);
+    const done = list.filter(function (b) { return b.before && b.after; });
+    function row(b) {
+      const status = b.before && b.after ? 'done' : (b.status === 'seen' ? '' : 'new');
+      return '<div class="briefrow" data-act="open-brief" data-id="' + b.id + '">' +
+        '<div class="thumb"><img src="' + thumbOf(b) + '" alt=""></div>' +
+        '<div class="meta">' +
+          '<div class="ttl">' + D.style(b.dirs[0]).name + '</div>' +
+          '<div class="sub">' + serviceName(b.service) + ' · ' + summaryOf(b) + '</div>' +
+        '</div>' +
+        '<div class="time">' + SH.timeLabel(b.createdAt) +
+          (status === 'new' ? '<div><span class="pill new">New</span></div>' : '') +
+          (status === 'done' ? '<div><span class="pill done">Done</span></div>' : '') +
+          (b.demo ? '<div><span class="pill demo">Demo</span></div>' : '') +
+        '</div>' +
+      '</div>';
+    }
+    screen(
+      '<div class="block" style="padding-top:8px">' +
+        '<div class="between"><div><p class="eyebrow">' + D.SALON.name + '</p>' +
+        '<h1 class="display" style="font-size:28px;margin-top:4px">Today\'s briefs</h1></div>' +
+        '<div class="pill">' + today.length + ' today</div></div>' +
+      '</div>' +
+      (today.length ? '<div class="card"><div class="pad" style="padding-top:4px;padding-bottom:4px">' + today.map(row).join('') + '</div></div>' :
+        '<div class="card"><div class="empty"><div class="ico"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#7a7165" stroke-width="1.7"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h4"/></svg></div>' +
+        '<p style="font-weight:600;color:var(--ink);margin:0 0 4px">No briefs yet today</p>' +
+        '<p class="small">Ask the customer to scan the QR at the counter. Their brief lands here.</p></div></div>') +
+      (older.length ? '<div class="block"><p class="eyebrow" style="margin-bottom:6px">Earlier</p>' +
+        '<div class="card"><div class="pad" style="padding-top:4px;padding-bottom:4px">' + older.map(row).join('') + '</div></div></div>' : '') +
+      '<div class="grow"></div>' +
+      '<div class="footer-actions">' +
+        '<button class="btn soft" data-act="nav" data-to="/portfolio">Salon portfolio · ' + done.length + '</button>' +
+        '<button class="linkbtn" data-act="nav" data-to="/">Customer view</button>' +
+      '</div>',
+      { title: 'Barber view', back: false }
+    );
+  }
+
+  function viewBarberBrief(id) {
+    const b = briefById(id);
+    if (!b) return go('/barber');
+    const seen = b.status !== 'new';
+    screen(
+      '<div class="block" style="padding-top:12px">' +
+        '<div class="between">' +
+          '<div><p class="eyebrow">' + SH.timeLabel(b.createdAt) + ' · ' + serviceName(b.service) + '</p>' +
+          '<h1 class="display" style="font-size:26px;margin-top:4px">' + D.style(b.dirs[0]).name + '</h1></div>' +
+          (b.demo ? '<span class="pill demo">Demo</span>' : (seen ? '' : '<span class="pill new">New</span>')) +
+        '</div>' +
+        '<div class="chips">' + answerChips(b) + '</div>' +
+      '</div>' +
+      '<div class="card"><div class="pad">' +
+        '<p class="eyebrow">What they said</p>' +
+        '<div class="answer-grid" style="margin-top:12px">' +
+          '<div><div class="k">Length now</div><div class="v">' + labelOf(D.LENGTHS, b.answers.len) + '</div></div>' +
+          '<div><div class="k">Hair type</div><div class="v">' + labelOf(D.HAIR_TYPES, b.answers.hair) + '</div></div>' +
+          '<div><div class="k">Face shape</div><div class="v">' + labelOf(D.FACES, b.answers.face) + '</div></div>' +
+          '<div><div class="k">Morning styling</div><div class="v">' + labelOf(D.TIMES, b.answers.time) + '</div></div>' +
+        '</div>' +
+        (b.answers.dislikes && b.answers.dislikes.length ?
+          '<div style="margin-top:14px"><div class="k" style="font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600">Did not like last time</div>' +
+          '<div class="chips">' + b.answers.dislikes.map(function (d) {
+            const f = D.DISLIKES.filter(function (x) { return x.id === d; })[0];
+            return '<span class="chip static">' + (f ? f.label : d) + '</span>';
+          }).join('') + '</div></div>' : '') +
+        (b.answers.note ? '<div style="margin-top:14px"><div class="k" style="font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600">Their note</div><p style="margin:6px 0 0;font-size:15px">“' + esc(b.answers.note) + '”</p></div>' : '') +
+      '</div></div>' +
+      (b.shot || b.selfie || b.refs.length ?
+        '<div class="card" style="margin-top:14px"><div class="pad">' +
+          '<p class="eyebrow">Their photo and references</p>' +
+          compareStrip(b) +
+          (b.refs.length ? '<div class="thumbrow">' + b.refs.map(function (r) {
+            return '<div class="t"><img src="' + refImg(r, b.uploads) + '" alt=""></div>';
+          }).join('') + '</div>' : '') +
+        '</div></div>' : '') +
+      '<div class="card" style="margin-top:14px"><div class="pad">' +
+        '<p class="eyebrow">The brief</p>' +
+        '<div style="margin-top:14px">' + dirBlocks(b, { copy: false }) + '</div>' +
+      '</div></div>' +
+      (b.before && b.after ? '<div class="card" style="margin-top:14px"><div class="pad">' +
+        '<p class="eyebrow">' + (b.demo ? 'Sample: photo and style' : 'Before and after') + '</p>' +
+        '<div class="compare" style="grid-template-columns:1fr 1fr">' +
+          '<div class="cell"><img src="' + b.before + '" alt=""><span class="tag">' + (b.demo ? 'Photo' : 'Before') + '</span></div>' +
+          '<div class="cell"><img src="' + b.after + '" alt=""><span class="tag">' + (b.demo ? 'Style' : 'After') + '</span></div>' +
+        '</div>' + (b.resultNote ? '<p class="small" style="margin-top:10px">' + esc(b.resultNote) + '</p>' : '') +
+      '</div></div>' : '') +
+      '<div class="footer-actions">' +
+        (b.status === 'new' ? '<button class="btn soft" data-act="mark-seen" data-id="' + b.id + '">Mark as seen</button>' : '') +
+        '<button class="btn accent" data-act="nav" data-to="/barber/capture/' + b.id + '">' + (b.before && b.after ? 'Update before and after' : 'Take before and after') + '</button>' +
+        (b.before && b.after ? '<button class="btn ghost" data-act="result-card" data-id="' + b.id + '">Send the result card</button>' : '') +
+      '</div>',
+      { title: 'Brief', back: false }
+    );
+  }
+
+  function viewCapture(id) {
+    const b = briefById(id);
+    if (!b) return go('/barber');
+    screen(
+      '<div class="block" style="padding-top:12px">' +
+        '<h1 class="display" style="font-size:26px">' + (b.demo ? 'Sample photos' : 'Before and after') + '</h1>' +
+        '<p class="lede">Two photos. They go to the customer and onto the salon portfolio.</p>' +
+      '</div>' +
+      '<div class="opts two">' +
+        photoSlot('before', b.before) +
+        photoSlot('after', b.after) +
+      '</div>' +
+      '<div style="margin-top:14px"><input class="field" id="result-note" maxlength="90" placeholder="One line on what you did (optional)" value="' + esc(b.resultNote || '') + '"></div>' +
+      '<div class="grow"></div>' +
+      '<div class="footer-actions">' +
+        '<button class="btn accent" data-act="save-capture" data-id="' + b.id + '">Save and show the customer</button>' +
+      '</div>',
+      { title: 'Before and after', back: false }
+    );
+  }
+
+  function photoSlot(kind, src) {
+    return '<div class="opt" style="cursor:default">' +
+      '<div class="art" style="height:190px;padding:0;overflow:hidden;' + (src ? '' : 'border:1.5px dashed #cfc4b4;background:#fbf8f2') + '">' +
+        (src ? '<img src="' + src + '" alt="" style="width:100%;height:100%;object-fit:cover">' :
+          '<div style="display:grid;place-items:center;height:100%;color:var(--muted);font-size:13px">No photo yet</div>') +
+      '</div>' +
+      '<div class="lbl" style="text-transform:capitalize">' + kind + '</div>' +
+      '<button class="btn small soft" data-act="capture-photo" data-kind="' + kind + '">' + (src ? 'Replace' : 'Take or upload') + '</button>' +
+    '</div>';
+  }
+
+  function viewResult(id) {
+    const b = briefById(id);
+    if (!b) return go('/portfolio');
+    screen(
+      '<div class="block" style="padding-top:12px">' +
+        '<p class="eyebrow">' + D.SALON.name + ' · ' + SH.dateLabel(b.createdAt) + '</p>' +
+        '<h1 class="display" style="font-size:28px;margin-top:4px">' + D.style(b.dirs[0]).name + '</h1>' +
+        '<p class="lede">' + summaryOf(b) + '</p>' +
+      '</div>' +
+      '<div class="compare" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:0">' +
+        '<div class="cell"><img src="' + b.before + '" alt=""><span class="tag">' + (b.demo ? 'Photo' : 'Before') + '</span></div>' +
+        '<div class="cell"><img src="' + b.after + '" alt=""><span class="tag">' + (b.demo ? 'Style' : 'After') + '</span></div>' +
+      '</div>' +
+      (b.resultNote ? '<p class="small" style="margin-top:12px">' + esc(b.resultNote) + '</p>' : '') +
+      '<div class="footer-actions">' +
+        '<button class="btn accent" data-act="share-result" data-id="' + b.id + '">Send to the customer</button>' +
+        '<div class="row" style="gap:10px">' +
+          '<button class="btn ghost" data-act="save-result" data-id="' + b.id + '">Save image</button>' +
+          '<button class="btn ghost" data-act="nav" data-to="/portfolio">Portfolio</button>' +
+        '</div>' +
+      '</div>',
+      { title: 'Result', back: false }
+    );
+  }
+
+  function viewPortfolio() {
+    const items = store.briefs.filter(function (b) { return b.before && b.after; })
+      .sort(function (a, b) { return b.createdAt - a.createdAt; });
+    screen(
+      '<div class="block" style="padding-top:8px">' +
+        '<div class="between"><div><p class="eyebrow">' + D.SALON.name + '</p>' +
+        '<h1 class="display" style="font-size:28px;margin-top:4px">Portfolio</h1></div>' +
+        '<div class="pill">' + items.length + ' results</div></div>' +
+        '<p class="lede" style="margin-top:10px">Every finished brief with photos, ready to show the next customer.</p>' +
+        '<p class="small" style="margin-top:6px;opacity:.75">Sample photos in this demo.</p>' +
+      '</div>' +
+      (items.length ? '<div class="pf-grid">' + items.map(function (b) {
+        return '<div class="pf" data-act="nav" data-to="/result/' + b.id + '">' +
+          '<div class="pair">' +
+            '<div class="cell"><img src="' + b.before + '" alt=""><span class="tag">Photo</span></div>' +
+            '<div class="cell"><img src="' + b.after + '" alt=""><span class="tag">Style</span></div>' +
+          '</div>' +
+          '<div class="cap"><div class="n">' + D.style(b.dirs[0]).name + '</div>' +
+          '<div class="d">' + (b.demo ? 'Sample · ' : '') + SH.dateLabel(b.createdAt) + ' · ' + serviceName(b.service) + '</div></div>' +
+        '</div>';
+      }).join('') + '</div>' :
+        '<div class="card"><div class="empty"><div class="ico">◎</div><p style="font-weight:600;color:var(--ink);margin:0 0 4px">Nothing here yet</p>' +
+        '<p class="small">Finish a brief and add before and after photos. They collect here.</p></div></div>') +
+      '<div class="grow"></div>' +
+      '<div class="footer-actions"><button class="btn soft" data-act="nav" data-to="/barber">Back to today</button></div>',
+      { title: 'Portfolio', back: false }
+    );
+  }
+
+  function viewShared(code) {
+    let b = store.briefs.filter(function (x) { return x.code === code; })[0];
+    if (!b) {
+      const decoded = decodeBrief(code);
+      if (!decoded) { toast('That link is not readable.'); return go('/barber'); }
+      decoded.code = code;
+      decoded.id = 's' + code.slice(0, 6);
+      store.briefs.unshift(decoded);
+      save();
+      b = decoded;
+      toast('Brief added to today');
+    }
+    go('/barber/b/' + b.id);
+  }
+
+  /* ---------------- dev: overlay sheet ---------------- */
+  function viewOverlays() {
+    const ids = window.SB_OVERLAYS.ids;
+    screen(
+      '<div class="block"><h1 class="display">Overlay sheet</h1>' +
+      '<div class="photo-grid">' + ids.map(function (id) {
+        return '<div style="position:relative;aspect-ratio:1/1;background:#e9e1d4;border-radius:10px;overflow:hidden">' +
+          '<img src="img/curtain.jpg" style="width:100%;height:100%;object-fit:cover;position:absolute;inset:0;opacity:.55">' +
+          '<img src="' + window.SB_OVERLAYS.dataURL(id) + '" style="position:absolute;inset:0;width:100%;height:100%">' +
+          '<span style="position:absolute;bottom:2px;left:4px;font-size:10px;background:#fff;padding:1px 4px;border-radius:4px">' + id + '</span>' +
+        '</div>';
+      }).join('') + '</div></div>',
+      { title: 'Overlays', back: false }
+    );
+  }
+
+  /* ---------------- routing ---------------- */
+  function go(path) {
+    if (('#' + path) === location.hash) { render(); return; }
+    location.hash = path;
+  }
+
+  function render() {
+    const path = (location.hash || '#/').replace(/^#/, '');
+    const parts = path.split('/').filter(Boolean);
+    tryon = null;
+    if (!parts.length) return viewWelcome();
+    if (parts[0] === 'service') return viewService();
+    if (parts[0] === 'q') return viewQuestion(parseInt(parts[1] || '0', 10));
+    if (parts[0] === 'note') return viewNote();
+    if (parts[0] === 'photos') return viewPhotos();
+    if (parts[0] === 'tryon') return viewTryOn();
+    if (parts[0] === 'making') return viewMaking();
+    if (parts[0] === 'brief') return viewBrief(parts[1]);
+    if (parts[0] === 'barber') {
+      if (parts[1] === 'b') return viewBarberBrief(parts[2]);
+      if (parts[1] === 'capture') return viewCapture(parts[2]);
+      return viewBarber();
+    }
+    if (parts[0] === 'portfolio') return viewPortfolio();
+    if (parts[0] === 'result') return viewResult(parts[1]);
+    if (parts[0] === 'b') return viewShared(parts[1]);
+    if (parts[0] === '__overlays') return viewOverlays();
+    return viewWelcome();
+  }
+
+  /* ---------------- actions ---------------- */
+  function newDraft(service) {
+    return { service: service, answers: { len: null, hair: null, face: null, time: null, dislikes: [], note: '' }, refs: [], selfie: null, shot: null, tryonStyle: null };
+  }
+
+  document.addEventListener('click', function (e) {
+    const el = e.target.closest('[data-act]');
+    if (!el) return;
+    const act = el.getAttribute('data-act');
+    const id = el.getAttribute('data-id');
+
+    if (act === 'nav') { go(el.getAttribute('data-to')); return; }
+    if (act === 'back') { history.length > 1 ? history.back() : go('/'); return; }
+
+    if (act === 'service') {
+      draft = newDraft(id);
+      saveDraft();
+      go('/q/0');
+      return;
+    }
+    if (act === 'answer') {
+      const key = el.getAttribute('data-key');
+      draft.answers[key] = id;
+      saveDraft();
+      const idx = D.QUESTIONS.map(function (q) { return q.key; }).indexOf(key);
+      setTimeout(function () { go('/q/' + (idx + 1)); }, 140);
+      return;
+    }
+    if (act === 'dislike') {
+      const arr = draft.answers.dislikes;
+      const i = arr.indexOf(id);
+      if (i > -1) arr.splice(i, 1); else arr.push(id);
+      saveDraft();
+      el.classList.toggle('sel');
+      return;
+    }
+    if (act === 'note-next') {
+      const v = document.getElementById('note');
+      draft.answers.note = (v && v.value || '').trim().slice(0, 120);
+      saveDraft();
+      go('/photos');
+      return;
+    }
+    if (act === 'note-skip') { draft.answers.note = ''; saveDraft(); go('/photos'); return; }
+
+    if (act === 'pick-ref') {
+      const refs = draft.refs;
+      const i = refs.indexOf(id);
+      if (i > -1) refs.splice(i, 1);
+      else if (refs.length < 3) refs.push(id);
+      else { toast('Three is the limit. Tap one to remove it first.'); return; }
+      saveDraft();
+      render();
+      return;
+    }
+    if (act === 'remove-ref') {
+      draft.refs.splice(parseInt(el.getAttribute('data-i'), 10), 1);
+      saveDraft();
+      render();
+      return;
+    }
+    if (act === 'upload-ref') {
+      pickFile('gallery', true, function (dataUrl) {
+        draft.uploads = draft.uploads || [];
+        draft.uploads.push(dataUrl);
+        draft.refs.push('upload:' + (draft.uploads.length - 1));
+        saveDraft();
+        render();
+      });
+      return;
+    }
+    if (act === 'selfie') {
+      const mode = el.getAttribute('data-mode');
+      pickFile(mode, false, function (dataUrl) {
+        draft.selfie = dataUrl;
+        saveDraft();
+        render();
+      });
+      return;
+    }
+    if (act === 'selfie-retake') { draft.selfie = null; saveDraft(); render(); return; }
+
+    if (act === 'tryon-style') {
+      draft.tryonStyle = id;
+      saveDraft();
+      const s = D.style(id);
+      if (tryon) tryon.setStyle(s.overlay, s.hairColor || null);
+      app.querySelectorAll('.styleswatch').forEach(function (n) {
+        n.classList.toggle('sel', n.getAttribute('data-id') === id);
+      });
+      return;
+    }
+    if (act === 'tryon-nudge' && tryon) { tryon.nudge(el.getAttribute('data-kind')); return; }
+    if (act === 'tryon-toggle' && tryon) {
+      const on = tryon.toggle();
+      el.innerHTML = '<span class="dot"></span>' + (on ? 'Style on' : 'Style off');
+      el.classList.toggle('off', !on);
+      return;
+    }
+    if (act === 'tryon-reset' && tryon) { tryon.reset(); return; }
+    if (act === 'tryon-done') {
+      if (tryon) draft.shot = tryon.shot();
+      saveDraft();
+      go('/making');
+      return;
+    }
+
+    if (act === 'copy-say') {
+      const s = D.style(id);
+      SH.copy(s.say).then(function () { toast('Copied'); });
+      return;
+    }
+    if (act === 'share-brief') {
+      const b = briefById(id);
+      shareBrief(b);
+      return;
+    }
+    if (act === 'share-compare') {
+      const b = briefById(id);
+      toast('Making the card');
+      SH.compareCard(b).then(function (url) {
+        const text = 'Your photo next to the three references · ' + D.SALON.name + '\n' + briefLink(b);
+        SH.nativeShare(text, url).then(function (ok) { if (!ok) SH.download(url, 'style-comparison.jpg'); });
+      });
+      return;
+    }
+    if (act === 'copy-link') {
+      const b = briefById(id);
+      SH.copy(briefLink(b)).then(function () { toast('Link copied'); });
+      return;
+    }
+    if (act === 'save-image') {
+      const b = briefById(id);
+      toast('Making the image');
+      SH.briefCard(b).then(function (url) { SH.download(url, 'style-brief.jpg'); });
+      return;
+    }
+    if (act === 'open-brief') { go('/barber/b/' + id); return; }
+    if (act === 'mark-seen') {
+      const b = briefById(id);
+      b.status = 'seen'; save(); render(); toast('Marked as seen');
+      return;
+    }
+    if (act === 'capture-photo') {
+      const kind = el.getAttribute('data-kind');
+      pickFile('camera', false, function (dataUrl) {
+        const b = briefById(location.hash.split('/').pop());
+        if (!b) return;
+        b[kind] = dataUrl; save(); render();
+      });
+      return;
+    }
+    if (act === 'save-capture') {
+      const b = briefById(id);
+      const noteEl = document.getElementById('result-note');
+      b.resultNote = (noteEl && noteEl.value || '').trim().slice(0, 90);
+      if (!b.before || !b.after) { toast('Add both photos first'); return; }
+      b.status = 'done';
+      save();
+      go('/result/' + b.id);
+      return;
+    }
+    if (act === 'share-result') {
+      const b = briefById(id);
+      toast('Making the card');
+      SH.resultCard(b).then(function (url) {
+        const text = 'Your cut at ' + D.SALON.name + '. Thanks for the brief.\n' + briefLink(b);
+        SH.nativeShare(text, url).then(function (ok) { if (!ok) SH.whatsapp(text); });
+      });
+      return;
+    }
+    if (act === 'save-result') {
+      const b = briefById(id);
+      SH.resultCard(b).then(function (url) { SH.download(url, 'result.jpg'); });
+      return;
+    }
+    if (act === 'result-card') {
+      const b = briefById(id);
+      SH.resultCard(b).then(function (url) {
+        SH.nativeShare('Before and after · ' + D.SALON.name, url).then(function (ok) {
+          if (!ok) SH.download(url, 'result.jpg');
+        });
+      });
+      return;
+    }
+  });
+
+  function shareBrief(b) {
+    if (!b) return;
+    toast('Making the card');
+    Promise.all([SH.briefCard(b), SH.compareCard(b).catch(function () { return null; })]).then(function (res) {
+      const text = briefText(b);
+      SH.nativeShare(text, res[0]).then(function (ok) {
+        if (!ok) SH.whatsapp(text);
+      });
+    });
+  }
+
+  function pickFile(mode, multiple, cb) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    if (mode === 'camera') input.setAttribute('capture', 'user');
+    if (multiple) input.multiple = true;
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    input.addEventListener('change', function () {
+      const files = Array.from(input.files || []);
+      if (!files.length) { input.remove(); return; }
+      const done = files.length;
+      let n = 0;
+      files.forEach(function (f, i) {
+        downscale(f, 720).then(function (url) {
+          cb(url, i);
+          n++;
+          if (n === done) input.remove();
+        }).catch(function () { input.remove(); });
+      });
+    });
+    input.click();
+  }
+
+  /* ---------------- boot ---------------- */
+  seed();
+  window.addEventListener('hashchange', render);
+  if (!location.hash) {
+    // keep a shared link working: only default to welcome when there is no hash
+    location.hash = '/';
+  }
+  render();
+  window.SB_APP = { store: store, go: go, recommend: recommend };
+})();
