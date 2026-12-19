@@ -27,7 +27,8 @@
       overlayKey: '',
       applied: null,     // photo with the style's hair painted in
       appliedKey: '',
-      applying: false
+      applying: false,
+      face: null
     };
 
     /* colour used when a style is painted into the customer's own hair */
@@ -124,9 +125,11 @@
         state.x = ((left.x + right.x) / 2) / SIZE;
         // the shape's hairline sits at 134/300 of its box; put that line on the landmark
         state.y = (targetY + (0.5 - 134 / 300) * boxH) / SIZE;
+        state.face = { eL: P(33), eR: P(263), hl: hairline };
         state.auto = 'done';
         state.touched = false;
         draw();
+        applyHair();
         if (opts.onStatus) opts.onStatus('done');
       }).catch(function () {
         state.auto = 'failed';
@@ -135,15 +138,40 @@
       });
     }
 
+    /* the style's silhouette, drawn at its current place on the head, used as the paint mask */
+    function silhouette() {
+      if (!state.overlay) return null;
+      const c = document.createElement('canvas');
+      c.width = SIZE; c.height = SIZE;
+      const g = c.getContext('2d');
+      const w = SIZE * 1.02 * state.scale;
+      const h = w * (state.ratio || 1);
+      g.save();
+      g.translate(state.x * SIZE, state.y * SIZE);
+      g.rotate(state.rot * Math.PI / 180);
+      g.filter = 'blur(' + Math.max(2, Math.round(SIZE / 300)) + 'px)';
+      g.drawImage(state.overlay, -w / 2, -h / 2, w, h);
+      g.restore();
+      return c;
+    }
+
     /* paint the style into the customer's own hair */
     function applyHair() {
       if (!window.SB_HAIR || !state.base) return;
       const key = state.styleId + '|' + (state.color || '');
       if (state.appliedKey === key && state.applied) return;
       state.applying = true;
-      window.SB_HAIR.apply(state.base, SIZE, {
+      const pass = {
         color: state.color || HAIR_COLOR[state.styleId] || '#2a2019',
-        seed: 11 + state.styleId.length
+        seed: 11 + state.styleId.length,
+        styleId: state.styleId,
+        face: state.face
+      };
+      const shaped = (window.SB_HAIR.applyShape && state.face)
+        ? window.SB_HAIR.applyShape(state.base, SIZE, Object.assign({ maskCanvas: silhouette() }, pass)).catch(function () { return null; })
+        : Promise.resolve(null);
+      shaped.then(function (sh) {
+        return sh || window.SB_HAIR.apply(state.base, SIZE, pass);
       }).then(function (r) {
         state.applied = r.canvas;
         state.appliedKey = key;
