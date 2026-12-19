@@ -400,7 +400,7 @@
     const rows = [
       { key: 'len', label: 'Length', list: D.LENGTHS, from: 'photo' },
       { key: 'hair', label: 'Hair', list: D.HAIR_TYPES, from: 'pick', note: 'One photo cannot tell this for sure. Pick the closest.' },
-      { key: 'face', label: 'Face shape', list: D.FACES, from: 'photo' }
+      { key: 'face', label: 'Face shape', list: D.FACES, from: 'pick', note: 'One photo cannot tell this for sure. Pick the closest.' }
     ];
     const missing = rows.filter(function (x) { return !draft.answers[x.key]; }).length;
     const fail = draft.readFail;
@@ -409,7 +409,7 @@
         '<h2 class="display">' + (fail ? 'We could not read that photo' : (r ? 'What your photo shows' : 'Reading your photo')) + '</h2>' +
         '<p class="lede">' + (fail
           ? 'Your face was not clear enough to read. Take another with your whole head in frame, or answer the three questions yourself.'
-          : (r ? 'Length and face shape come from the photo. Tap anything that is not right.' : 'Finding your face and your hair. This takes a few seconds.')) + '</p>' +
+          : (r ? 'Length comes from the photo. Face shape and hair are close calls on a phone photo, so pick those.' : 'Finding your face and your hair. This takes a few seconds.')) + '</p>' +
         (draft.readShot ? '<div class="readshot"><img src="' + draft.readShot + '" alt="">' + (r || fail ? '' : '<span class="readspin"></span>') + '</div>' : '') +
         (r ? '<div class="readlist">' + rows.map(function (x) {
           const cur = draft.answers[x.key];
@@ -418,7 +418,7 @@
             '<div class="rl">' + x.label + '</div>' +
             '<button class="rv" data-act="read-edit" data-key="' + x.key + '">' + (cur ? labelOf(x.list, cur) : 'Set it') +
               '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 3l5 5-5 5"/></svg></button>' +
-            (on ? '<div class="chips readpick">' + x.list.map(function (o) {
+            (on ? '<div class="chips readpick">' + orderByGuess(x).map(function (o) {
               return '<button class="chip ' + (cur === o.id ? 'sel' : '') + '" data-act="read-set" data-key="' + x.key + '" data-id="' + o.id + '">' + o.label + '</button>';
             }).join('') + '</div>' + (x.note ? '<p class="tiny readnote">' + x.note + '</p>' : '') : '') +
           '</div>';
@@ -439,6 +439,15 @@
     if (!r && !fail && draft.selfie) runRead();
   }
 
+  /* the photo's own guess only reorders the choices: it never picks one for the customer */
+  function orderByGuess(row) {
+    const guess = draft && draft.read ? draft.read[row.key] : null;
+    if (!guess) return row.list;
+    const hit = row.list.filter(function (o) { return o.id === guess; });
+    const rest = row.list.filter(function (o) { return o.id !== guess; });
+    return hit.concat(rest);
+  }
+
   function runRead() {
     if (reading || !draft || !draft.selfie) return;
     if (!window.SB_READ) { draft.readFail = 'NO_READER'; saveDraft(); render(); return; }
@@ -453,10 +462,14 @@
         return;
       }
       if (res.len) draft.answers.len = res.len;
-      if (res.face) draft.answers.face = res.face;
-      /* how the hair sits cannot be read from one photo with any confidence, so it stays a pick */
-      if (!draft.answers.hair) draft.readEdit = 'hair';
-      draft.read = { len: res.len, hair: res.hair, face: res.face, coverage: res.coverage };
+      /* face shape and hair are only filled in when the reading is sure of itself;
+         otherwise the customer picks, with the photo's guess listed first */
+      if (res.face && (res.faceConfidence || 0) >= 0.6) draft.answers.face = res.face;
+      if (res.hair && (res.hairConfidence || 0) >= 0.6) draft.answers.hair = res.hair;
+      if (!draft.answers.face) draft.readEdit = 'face';
+      else if (!draft.answers.hair) draft.readEdit = 'hair';
+      draft.read = { len: res.len, hair: res.hair, face: res.face, coverage: res.coverage,
+                     faceConfidence: res.faceConfidence || 0, hairConfidence: res.hairConfidence || 0 };
       draft.readShot = res.preview || draft.readShot || null;
       draft.readFail = null;
       saveDraft();
