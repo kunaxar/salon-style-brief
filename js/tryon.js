@@ -24,11 +24,20 @@
       rot: 0,
       base: null,        // photo Image
       overlay: null,     // overlay Image
-      overlayKey: ''
+      overlayKey: '',
+      applied: null,     // photo with the style's hair painted in
+      appliedKey: '',
+      applying: false
+    };
+
+    /* colour used when a style is painted into the customer's own hair */
+    const HAIR_COLOR = {
+      crop: '#2a2019', fade: '#231a13', sidepart: '#2e2217', quiff: '#241a12',
+      curlytop: '#1f170f', coily: '#1b140d', curtain: '#281d14', long: '#241a12'
     };
 
     const photo = new Image();
-    photo.onload = function () { state.base = photo; draw(); autoPlace(); };
+    photo.onload = function () { state.base = photo; draw(); autoPlace(); applyHair(); };
     photo.src = opts.photo;
 
     function overlayKey() { return state.styleId + '|' + (state.color || ''); }
@@ -76,7 +85,26 @@
       getLandmarker().then(function (lm) {
         let res = null;
         try { res = lm.detect(state.base); } catch (e) { res = null; }
-        const marks = res && res.faceLandmarks && res.faceLandmarks[0];
+        let marks = res && res.faceLandmarks && res.faceLandmarks[0];
+        let padded = null;
+        if (!marks) {
+          // second pass: pad the photo so a face near an edge has room to be found
+          padded = document.createElement('canvas');
+          const pad = Math.round(Math.max(state.base.width, state.base.height) * 0.18);
+          padded.width = state.base.width + pad * 2;
+          padded.height = state.base.height + pad * 2;
+          const pg = padded.getContext('2d');
+          pg.fillStyle = '#e9e4dc';
+          pg.fillRect(0, 0, padded.width, padded.height);
+          pg.drawImage(state.base, pad, pad);
+          try { const r2 = lm.detect(padded); marks = r2 && r2.faceLandmarks && r2.faceLandmarks[0]; } catch (e) { marks = null; }
+          if (marks) {
+            const ow = state.base.width, oh = state.base.height;
+            marks = marks.map(function (m) {
+              return { x: (m.x * padded.width - pad) / ow, y: (m.y * padded.height - pad) / oh, z: m.z };
+            });
+          }
+        }
         if (!marks) { state.auto = 'failed'; if (opts.onStatus) opts.onStatus('failed'); draw(); return; }
         const iw = state.base.width, ih = state.base.height;
         const sc = Math.max(SIZE / iw, SIZE / ih);
@@ -107,6 +135,29 @@
       });
     }
 
+    /* paint the style into the customer's own hair */
+    function applyHair() {
+      if (!window.SB_HAIR || !state.base) return;
+      const key = state.styleId + '|' + (state.color || '');
+      if (state.appliedKey === key && state.applied) return;
+      state.applying = true;
+      window.SB_HAIR.apply(state.base, SIZE, {
+        color: state.color || HAIR_COLOR[state.styleId] || '#2a2019',
+        seed: 11 + state.styleId.length
+      }).then(function (r) {
+        state.applied = r.canvas;
+        state.appliedKey = key;
+        state.applying = false;
+        draw();
+        if (opts.onApplied) opts.onApplied('done');
+      }).catch(function (e) {
+        state.applied = null;
+        state.applying = false;
+        draw();
+        if (opts.onApplied) opts.onApplied((e && e.code) || 'failed');
+      });
+    }
+
     /* soft head guide: where to line the shape up */
     function drawGuide() {
       const cx = 0.5 * SIZE, cy = 0.42 * SIZE, rx = 0.24 * SIZE, ry = 0.31 * SIZE;
@@ -124,6 +175,10 @@
       ctx.clearRect(0, 0, SIZE, SIZE);
       ctx.fillStyle = '#1c1710';
       ctx.fillRect(0, 0, SIZE, SIZE);
+      if (state.applied && state.show) {
+        ctx.drawImage(state.applied, 0, 0);
+        return;
+      }
       if (state.base) drawCover(state.base);
       if (!state.touched && state.auto !== 'done') drawGuide();
       if (state.overlay && state.show) {
@@ -207,6 +262,7 @@
         state.touched = true;
         if (color !== undefined) state.color = color;
         loadOverlay();
+        applyHair();
       },
       nudge: function (kind) {
         state.touched = true;

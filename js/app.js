@@ -388,7 +388,7 @@
     screen(
       '<div class="block" style="padding-bottom:8px">' +
         '<h2 class="display">See it on you</h2>' +
-        '<p class="lede">Take a photo or pick one from your gallery. The style goes on your head automatically, and you can drag, pinch or rotate to adjust it.</p>' +
+        '<p class="lede">Take a photo or pick one from your gallery. We find your hair and paint the style into it.</p>' +
         (draft.selfie ? '' :
           '<div class="opts two" style="margin-top:16px">' +
             '<button class="opt" data-act="selfie" data-mode="camera"><div class="art" style="min-height:64px">' +
@@ -400,7 +400,7 @@
           '</div>' +
           '<div class="notice" style="margin-top:14px">' +
             '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 5.2v.1" stroke-linecap="round"/></svg>' +
-            '<div>The outline shows the shape and where it sits, not the finished hair.</div>' +
+            '<div>This paints the style\'s colour and texture into your own hair. It is a guide, not a photograph of the finished cut.</div>' +
           '</div>'
         ) +
         (draft.selfie ?
@@ -421,7 +421,7 @@
               '<span class="nm">' + s.name + '</span></button>';
           }).join('') + '</div>' +
           '<p class="tiny center" id="tryon-status" style="margin-top:6px">Placing the style over your head…</p>' +
-          '<p class="tiny center" style="margin-top:4px;opacity:.8">This is a sketch of the shape, not a preview of the finished hair. Your result depends on your hair texture and length, and the barber has the final say.</p>'
+          '<p class="tiny center" style="margin-top:4px;opacity:.8">The colour and texture are painted into your own hair, so the hairline and edges are yours. The cut\'s shape is in the style photos, and your barber has the final say.</p>'
         : '') +
       '</div>' +
       '<div class="grow"></div>' +
@@ -439,10 +439,20 @@
       tryon = window.SB_TRYON.mount(wrap, {
         photo: draft.selfie, styleId: chosen, color: color,
         onStatus: function (st) {
+          if (!statusEl || st !== 'failed') return;
+          statusEl.textContent = 'We could not find your face in this photo. Drag the shape onto your head.';
+        },
+        onApplied: function (st) {
+          const tools = document.querySelector('.tryon-tools');
+          if (tools) tools.style.display = (st === 'done') ? 'none' : '';
+          const lede = document.querySelector('.lede');
+          if (lede && st === 'done') lede.textContent = 'The style is painted into your own hair. Style off shows your photo as it is.';
           if (!statusEl) return;
           statusEl.textContent = st === 'done'
-            ? 'Placed over your head. Drag or pinch to adjust it.'
-            : 'We could not find your face in this photo. Drag the shape onto your head.';
+            ? 'The style is painted into your own hair. Style off shows your photo as it is.'
+            : (st === 'NO_HAIR'
+              ? 'We could not pick out your hair in this photo. Try one with your hair clearly lit.'
+              : 'The style could not be applied to this photo. You can still show it to your barber.');
         }
       });
     }
