@@ -336,6 +336,7 @@
     return '<div class="topbar">' +
       (o.back === false ? '<div class="spacer"></div>' : '<button class="back" data-act="back" aria-label="Back"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg></button>') +
       '<div class="title">' + esc(o.title === undefined ? D.SALON.name : o.title) + '</div>' +
+      '<button class="linkbtn" style="font-size:12px;opacity:.75;padding:0 8px" data-act="lang">' + (window.SB_LANG && window.SB_LANG.lang === 'hi' ? 'EN' : 'हिं') + '</button>' +
       (dots || '<div class="spacer"></div>') +
       '</div>';
   }
@@ -996,7 +997,7 @@
             '<p class="why">' + s.why + '</p>' +
           '</div>' +
         '</div>' +
-        '<div class="say"><div class="k">Say this to the barber</div><p>' + esc(s.say) + '</p>' +
+        '<div class="say"><div class="k">' + esc(window.SB_LANG ? window.SB_LANG.t('sayHeading') : 'Say this to the barber') + '</div><p>' + esc(window.SB_LANG ? window.SB_LANG.say(s) : s.say) + '</p>' +
           (opts.copy === false ? '' : '<div class="copy"><button class="btn small ghost" data-act="copy-say" data-id="' + s.id + '">Copy</button></div>') +
         '</div>' +
       '</div>';
@@ -1138,7 +1139,7 @@
           const st = D.style(sid);
           return '<div class="asked"><div class="n">' + (i + 1) + '</div><div>' +
             '<div class="nm">' + st.name + '</div>' +
-            '<div class="say">Say: ' + st.say + '</div>' +
+            '<div class="say">Say: ' + esc(window.SB_LANG ? window.SB_LANG.say(st) : st.say) + '</div>' +
           '</div></div>';
         }).join('') + '</div>' +
         '<button class="btn soft" style="margin-top:14px" data-act="nav" data-to="/barber/b/' + v.id + '">Open the full brief</button>' +
@@ -1571,9 +1572,13 @@
       return;
     }
 
+    if (act === 'lang') {
+      if (window.SB_LANG) { window.SB_LANG.set(window.SB_LANG.lang === 'hi' ? 'en' : 'hi'); render(); }
+      return;
+    }
     if (act === 'copy-say') {
       const s = D.style(id);
-      SH.copy(s.say).then(function () { toast('Copied'); });
+      SH.copy(window.SB_LANG ? window.SB_LANG.say(s) : s.say).then(function () { toast('Copied'); });
       return;
     }
     if (act === 'share-brief') {
