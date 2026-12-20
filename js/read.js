@@ -268,21 +268,31 @@
   }
 
   function lengthOf(h) {
-    if (!h || !h.ok) return { len: null, confidence: 0 };
+    if (!h || !h.ok) return { len: null, confidence: 0, reason: 'none' };
     const r = h.relEar;      // how far below the ear line the hair beside the face reaches
     const a = h.area;        // how much hair there is against the size of the face
+    const bc = (typeof h.belowChin === 'number') ? h.belowChin : -1;  // hair reaching down towards the chin and collar
     let len = 'short';
     if (a < 0.15) len = 'buzz';
     else if (r > 0.60) len = 'long';
     else if (r > 0.10 && a < 0.50) len = 'medium';
+    /* A length is only worth filling in when the mask shows the hair that length implies.
+       Hair that reaches the collar, or a mask carrying as much hair as a medium cut, is not
+       short hair - it is the mask missing hair that is there. Those go out as a pick with the
+       photo's guess first, instead of a confident answer that changes the haircut. */
+    let agrees = true;
+    if (len === 'buzz' || len === 'short') agrees = (r >= -0.20) && (bc < -0.30) && (a < 0.60);
+    else if (len === 'medium') agrees = (bc < 0.10);
     /* A thin mask - dark hair, a tight crop, hair the segmenter lost - is where the
        wrong answers come from, so those read out with low confidence instead of
        a confident "short". Same when the measure sits on a boundary. */
     /* Confidence tracks how much hair the mask actually found, not how far the
        number sits from a threshold: a nearly empty mask is the one failure the
        reading can see in itself. Everything else reads as a normal answer. */
-    const conf = clamp01(a / 0.30) * clamp01((h.coverage || 0) / 0.02);
-    return { len: len, confidence: Math.round(conf * 100) / 100 };
+    const base = clamp01(a / 0.30) * clamp01((h.coverage || 0) / 0.02);
+    const conf = agrees ? base : Math.min(base, 0.45);
+    return { len: len, confidence: Math.round(conf * 100) / 100,
+             reason: agrees ? (base < 0.5 ? 'thin' : null) : 'mixed' };
   }
 
   /* ---- texture: strand contrast, how much it runs one way, and how often it swings ---- */
@@ -457,6 +467,7 @@
       faceRunnerUp: shape.runnerUp,
       len: length.len,
       lenConfidence: length.confidence,
+      lenReason: length.reason || null,
       hair: type ? type.type : null,
       hairConfidence: type ? type.confidence : 0,
       hairRunnerUp: type && type.runnerUp ? type.runnerUp : null,
