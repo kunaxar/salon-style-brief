@@ -222,10 +222,15 @@
   /* ---------------- shared links ---------------- */
   function encodeBrief(b) {
     const c = b.customerId ? customerById(b.customerId) : null;
-    const compact = {
-      v: 1, s: b.service, a: b.answers, d: b.dirs, r: b.refs, t: b.createdAt, n: b.answers.note || '',
-      c: b.customerId || '', nm: c ? (c.name || '') : '', no: c ? c.no : 0
-    };
+    const compact = { v: 1, s: b.service, a: b.answers, d: b.dirs };
+    if (b.refs && b.refs.length) compact.r = b.refs;
+    if (b.createdAt) compact.t = b.createdAt;
+    if (b.answers.note) compact.n = b.answers.note;
+    if (b.customerId) {
+      compact.c = b.customerId;
+      if (c && c.name) compact.nm = c.name;
+      if (c && c.no) compact.no = c.no;
+    }
     const json = JSON.stringify(compact);
     return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
@@ -246,6 +251,20 @@
         store.customers.push({ id: c.c, no: c.no || nextNo(), name: c.nm || '', createdAt: c.t || Date.now() });
       }
     } catch (e) { return null; }
+  }
+  function qrSVG(text, label) {
+    const q = window.SB_QR && window.SB_QR.encode(text);
+    if (!q) return '';
+    let d = '';
+    for (let y = 0; y < q.size; y++) {
+      for (let x = 0; x < q.size; x++) {
+        if (q.modules[y][x]) d += 'M' + x + ' ' + y + 'h1v1h-1z';
+      }
+    }
+    return '<svg class="qr" viewBox="0 0 ' + q.size + ' ' + q.size + '" role="img" aria-label="' + esc(label || 'QR code') + '"' +
+      ' shape-rendering="crispEdges" style="width:100%;height:auto;display:block">' +
+      '<rect width="' + q.size + '" height="' + q.size + '" fill="#fff"/>' +
+      '<path d="' + d + '" fill="#17140f"/></svg>';
   }
   function briefLink(b) {
     const base = location.origin + location.pathname;
@@ -1082,6 +1101,11 @@
         compareStrip(b) +
         '<p class="tiny" style="margin-top:10px">Preview is approximate. The final result depends on your hair texture and length.</p>' +
       '</div></div>' : '') +
+      '<div class="card" style="margin-top:14px"><div class="pad">' +
+        '<p class="eyebrow">Scan at the chair</p>' +
+        '<p class="small" style="margin-top:8px">Your barber can point his phone at this and the brief opens on his screen. No app, no sign-in.</p>' +
+        '<div class="qrwrap">' + qrSVG(briefLink(b), 'Brief link') + '</div>' +
+      '</div></div>' +
       '<div class="footer-actions">' +
         '<button class="btn accent" data-act="share-brief" data-id="' + b.id + '">Send to my barber on WhatsApp</button>' +
         (b.shot || b.selfie ? '<button class="btn ghost" data-act="share-compare" data-id="' + b.id + '">Share the photo comparison</button>' : '') +
