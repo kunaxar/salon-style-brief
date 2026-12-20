@@ -1612,10 +1612,14 @@
   function shareBrief(b) {
     if (!b) return;
     toast('Making the card');
-    Promise.all([SH.briefCard(b), SH.compareCard(b).catch(function () { return null; })]).then(function (res) {
+    SH.briefCard(b).then(function (card) {
       const text = briefText(b);
-      SH.nativeShare(text, res[0]).then(function (ok) {
-        if (!ok) SH.whatsapp(text);
+      SH.nativeShare(text, card).then(function (ok) {
+        if (ok) return;
+        /* no native share with files: save the card, then open WhatsApp so it can be attached */
+        SH.download(card, 'style-brief.jpg');
+        toast('Card saved to your photos. Attach it in WhatsApp.');
+        SH.whatsapp(text);
       });
     });
   }
