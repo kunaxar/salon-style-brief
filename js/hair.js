@@ -126,6 +126,76 @@
   }
 
   /* Paints the style's colour and texture into the customer's hair. */
+
+  /* Trace a mask's boundary as one smooth path: boundary edges, chained into loops,
+     simplified, then drawn as a curve. Diffing blurred copies of a blocky mask gives a
+     staircase; a traced path follows the head. */
+  function outlinePaths(maskCanvas, size, thr, eps) {
+    const d = maskCanvas.getContext('2d').getImageData(0, 0, size, size).data;
+    const step = Math.max(2, Math.round(size / 260));
+    const w = Math.floor(size / step);
+    const g = new Uint8Array(w * w);
+    for (let y = 0; y < w; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = ((y * step) * size + x * step) * 4 + 3;
+        g[y * w + x] = d[i] > thr ? 1 : 0;
+      }
+    }
+    const at = function (x, y) { return (x >= 0 && y >= 0 && x < w && y < w) ? g[y * w + x] : 0; };
+    const key = function (x, y) { return x + ',' + y; };
+    const segs = new Map();
+    for (let y = 0; y < w; y++) {
+      for (let x = 0; x < w; x++) {
+        if (!at(x, y)) continue;
+        if (!at(x, y - 1)) segs.set(key(x, y), [x + 1, y]);
+        if (!at(x + 1, y)) segs.set(key(x + 1, y), [x + 1, y + 1]);
+        if (!at(x, y + 1)) segs.set(key(x + 1, y + 1), [x, y + 1]);
+        if (!at(x - 1, y)) segs.set(key(x, y + 1), [x, y]);
+      }
+    }
+    const loops = [];
+    const used = new Set();
+    segs.forEach(function (v, k) {
+      if (used.has(k)) return;
+      const loop = [];
+      let cur = k, guard = 0;
+      while (cur && !used.has(cur) && guard++ < 100000) {
+        used.add(cur);
+        const parts = cur.split(',');
+        loop.push([Number(parts[0]), Number(parts[1])]);
+        const nx = segs.get(cur);
+        if (!nx) break;
+        cur = key(nx[0], nx[1]);
+      }
+      if (loop.length > 10) loops.push(loop);
+    });
+    if (!loops.length) return null;
+    loops.sort(function (a, b) { return b.length - a.length; });
+
+    const rdp = function (pts, e) {
+      if (pts.length < 3) return pts;
+      let dmax = 0, idx = 0;
+      const a = pts[0], b = pts[pts.length - 1];
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy) || 1;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p = pts[i];
+        const dd = Math.abs(dy * p[0] - dx * p[1] + b[0] * a[1] - b[1] * a[0]) / len;
+        if (dd > dmax) { dmax = dd; idx = i; }
+      }
+      if (dmax > e) {
+        const l = rdp(pts.slice(0, idx + 1), e), r = rdp(pts.slice(idx), e);
+        return l.slice(0, -1).concat(r);
+      }
+      return [a, b];
+    };
+
+    return loops.slice(0, 3).map(function (loop) {
+      const simp = rdp(loop, eps);
+      return simp.map(function (pt) { return [pt[0] * step, pt[1] * step]; });
+    });
+  }
+
   async function apply(photo, size, opts) {
     opts = opts || {};
     const own = await maskFor(photo, size);
@@ -173,7 +243,13 @@
       hairLum = n ? sum / n : 0;
       hairSd = n ? Math.sqrt(Math.max(0, sq / n - hairLum * hairLum)) : 0;
     }
-    if (hairLum < 85 || hairSd < 20) {
+    /* The painted fill is off. Measured on a dim indoor photo and on a bright studio photo,
+       the sampled texture still reads as a dark block with lines in it rather than hair, so
+       the preview draws the shape of the cut instead of pretending to paint it. The fill code
+       below is kept whole; turning it back on means writing a real texture pass first, not
+       moving this flag. */
+    const USE_FILL = false;
+    if (!USE_FILL) {
       g.save();
       g.globalAlpha = 0.45;
       const shade = document.createElement('canvas');
@@ -186,35 +262,26 @@
       g.drawImage(shade, 0, 0);
       g.restore();
 
-      /* The outline is the difference between two blurred copies of the hair mask: a thin,
-         soft line that follows the head, not the blocky mask edge itself. */
-      const ringA = document.createElement('canvas');
-      ringA.width = size; ringA.height = size;
-      const rag = ringA.getContext('2d');
-      rag.filter = 'blur(' + Math.max(2, Math.round(size / 140)) + 'px)';
-      rag.drawImage(mask.canvas, 0, 0);
-      rag.filter = 'none';
-
-      const ringB = document.createElement('canvas');
-      ringB.width = size; ringB.height = size;
-      const rbg = ringB.getContext('2d');
-      rbg.filter = 'blur(' + Math.max(5, Math.round(size / 48)) + 'px)';
-      rbg.drawImage(mask.canvas, 0, 0);
-      rbg.filter = 'none';
-
-      const edge = document.createElement('canvas');
-      edge.width = size; edge.height = size;
-      const eg = edge.getContext('2d');
-      eg.drawImage(ringA, 0, 0);
-      eg.globalCompositeOperation = 'source-in';
-      eg.fillStyle = '#f6efe2';
-      eg.fillRect(0, 0, size, size);
-      eg.globalCompositeOperation = 'destination-out';
-      eg.drawImage(ringB, 0, 0);
-      g.save();
-      g.globalAlpha = 0.5;
-      g.drawImage(edge, 0, 0);
-      g.restore();
+      const paths = outlinePaths(opts.maskCanvas || mask.canvas, size, 110, Math.max(2, size / 170));
+      if (paths && paths.length) {
+        g.save();
+        g.strokeStyle = 'rgba(246,239,226,0.92)';
+        g.lineWidth = Math.max(2, Math.round(size / 260));
+        g.lineJoin = 'round';
+        g.lineCap = 'round';
+        paths.forEach(function (pts) {
+          g.beginPath();
+          g.moveTo(pts[0][0], pts[0][1]);
+          for (let i = 1; i < pts.length - 1; i++) {
+            const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+            g.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+          }
+          g.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+          g.closePath();
+          g.stroke();
+        });
+        g.restore();
+      }
       return { canvas: out, coverage: own.coverage, mask: mask.canvas, mode: 'outline' };
     }
 
