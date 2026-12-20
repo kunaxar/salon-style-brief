@@ -383,12 +383,109 @@
   const GAL_ART = '<svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="#17140f" stroke-width="2"><rect x="6" y="10" width="36" height="28" rx="5"/><path d="M6 30l9-8 8 7 6-5 13 11"/><circle cx="32" cy="19" r="3"/></svg>';
   const INFO_ART = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 5.2v.1" stroke-linecap="round"/></svg>';
 
+  /* ---------------- camera with live guidance ---------------- */
+  let camStream = null, camTimer = null, camBusy = false;
+
+  function stopCam() {
+    if (camTimer) { clearInterval(camTimer); camTimer = null; }
+    if (camStream) {
+      camStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      camStream = null;
+    }
+  }
+
+  function camRead(video) {
+    const w = 240, h = 320;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.drawImage(video, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data;
+    let sum = 0, n = 0;
+    for (let y = Math.round(h * 0.2); y < h * 0.8; y += 2) {
+      for (let x = Math.round(w * 0.25); x < w * 0.75; x += 2) {
+        const i = (y * w + x) * 4;
+        sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        n++;
+      }
+    }
+    return { brightness: n ? sum / n : 0, canvas: c };
+  }
+
+  function camState(m) {
+    if (!m) return { ok: false, text: 'Starting the camera…', tone: '' };
+    if (m.brightness < 70) return { ok: false, text: 'Too dark. Move towards the light, or face the window.', tone: 'bad' };
+    if (m.brightness > 215) return { ok: false, text: 'Too bright. Step out of the direct light.', tone: 'bad' };
+    if (m.faceW && m.faceW < 0.18) return { ok: false, text: 'Move a little closer so your head fills the frame.', tone: 'warn' };
+    if (m.faceW && m.faceW > 0.72) return { ok: false, text: 'A little further back, so your whole head is in frame.', tone: 'warn' };
+    if (m.tilt !== null && Math.abs(m.tilt) > 7) return { ok: false, text: 'Keep your head level.', tone: 'warn' };
+    return { ok: true, text: 'Good to shoot.', tone: 'good' };
+  }
+
+  function viewCam() {
+    if (!draft) return go('/');
+    screen(
+      '<div class="block" style="padding-bottom:8px">' +
+        '<h2 class="display">Line your face up</h2>' +
+        '<p class="lede">Stand near a window so the light is on your face, and keep your whole head in the frame.</p>' +
+        '<div style="margin-top:14px;border-radius:18px;overflow:hidden;background:#111">' +
+          '<video id="cam" playsinline muted autoplay style="width:100%;aspect-ratio:3/4;object-fit:cover;display:block"></video></div>' +
+        '<p id="camstate" style="margin-top:10px;font-size:14px;line-height:1.4;text-align:center;color:var(--muted)">Starting the camera…</p>' +
+        '<p class="tiny center" style="opacity:.75">The check is advice. You can shoot anyway.</p>' +
+      '</div>' +
+      '<div class="grow"></div>' +
+      '<div class="footer-actions">' +
+        '<button class="btn accent" data-act="cam-shoot">Take the photo</button>' +
+        '<button class="linkbtn" data-act="cam-gallery">Use a photo from my gallery</button>' +
+      '</div>',
+      { title: 'Your photo', step: 0, steps: 3 }
+    );
+    const video = document.getElementById('cam');
+    const stateEl = document.getElementById('camstate');
+    const paint = function (st) {
+      if (!stateEl) return;
+      stateEl.textContent = st.text;
+      stateEl.style.color = st.tone === 'good' ? '#2f7d32' : (st.tone === 'bad' ? '#b3261e' : (st.tone === 'warn' ? '#8a5a00' : 'var(--muted)'));
+    };
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      paint({ ok: false, text: 'This browser cannot open the camera here. Use a photo from your gallery.', tone: 'bad' });
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 } }, audio: false })
+      .then(function (stream) {
+        camStream = stream;
+        if (video) { video.srcObject = stream; video.play().catch(function () {}); }
+        let tick = 0, last = null;
+        camTimer = setInterval(function () {
+          if (!video || !video.videoWidth) return;
+          const m = camRead(video);
+          last = { brightness: m.brightness, faceW: last ? last.faceW : null, tilt: last ? last.tilt : null };
+          tick++;
+          if (tick % 4 === 0 && !camBusy && window.SB_READ && window.SB_READ.landmarks) {
+            camBusy = true;
+            window.SB_READ.landmarks(m.canvas).then(function (lm) {
+              if (lm && lm[33] && lm[263]) {
+                const dx = lm[263].x - lm[33].x, dy = lm[263].y - lm[33].y;
+                last.tilt = Math.atan2(dy, dx) * 180 / Math.PI;
+                last.faceW = Math.abs(dx);
+              } else { last.tilt = null; last.faceW = null; }
+            }).catch(function () {}).then(function () { camBusy = false; });
+          }
+          paint(camState(last));
+        }, 500);
+      })
+      .catch(function () {
+        paint({ ok: false, text: 'The camera did not open. Use a photo from your gallery.', tone: 'bad' });
+      });
+  }
+
   function viewPhoto() {
     if (!draft) return go('/');
     screen(
       '<div class="block">' +
         '<h2 class="display">One photo, three answers</h2>' +
         '<p class="lede">Take a photo of your head and shoulders, facing the light. We read your hair length, how it sits, and your face shape, so you skip three questions.</p>' +
+        '<p class="tiny" style="margin-top:8px">Stand near a window so the light is on your face, and keep your whole head in the frame.</p>' +
         '<div class="opts two" style="margin-top:16px">' +
           '<button class="opt" data-act="read-photo" data-mode="camera"><div class="art" style="min-height:64px">' + CAM_ART + '</div>' +
             '<div class="lbl">Take a photo</div><div class="sub">Front camera</div></button>' +
@@ -1206,9 +1303,11 @@
     const path = (location.hash || '#/').replace(/^#/, '');
     const parts = path.split('/').filter(Boolean);
     tryon = null;
+    if (parts[0] !== 'cam') stopCam();
     if (!parts.length) return viewWelcome();
     if (parts[0] === 'service') return viewService();
     if (parts[0] === 'photo') return viewPhoto();
+    if (parts[0] === 'cam') return viewCam();
     if (parts[0] === 'read') return viewRead();
     if (parts[0] === 'q') return viewQuestion(parseInt(parts[1] || '0', 10));
     if (parts[0] === 'note') return viewNote();
@@ -1262,6 +1361,7 @@
     }
     if (act === 'read-photo') {
       const mode = el.getAttribute('data-mode');
+      if (mode === 'camera' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) { go('/cam'); return; }
       pickFile(mode, false, function (dataUrl) {
         if (!draft) return;
         draft.selfie = dataUrl;
@@ -1272,6 +1372,24 @@
         saveDraft();
         go('/read');
       });
+      return;
+    }
+    if (act === 'cam-gallery') { stopCam(); pickFile('gallery', false, function (dataUrl) {
+        if (!draft) return; draft.selfie = dataUrl; draft.read = null; draft.readShot = null;
+        draft.readFail = null; draft.readEdit = null; saveDraft(); go('/read');
+      }); return; }
+    if (act === 'cam-shoot') {
+      const video = document.getElementById('cam');
+      if (!video || !video.videoWidth) return;
+      const c = document.createElement('canvas');
+      const scale = Math.min(1, 1024 / Math.max(video.videoWidth, video.videoHeight));
+      c.width = Math.round(video.videoWidth * scale);
+      c.height = Math.round(video.videoHeight * scale);
+      c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', 0.92);
+      stopCam();
+      draft.selfie = url; draft.read = null; draft.readShot = null;
+      draft.readFail = null; draft.readEdit = null; saveDraft(); go('/read');
       return;
     }
     if (act === 'read-edit') {
