@@ -78,8 +78,20 @@
     return n;
   }
 
+  /* A direction has to be possible for the hair the customer actually has. Length and
+     styling time are hard filters, not points: a Short head must never be handed Long
+     layers. If that leaves fewer than three, the brief says so instead of padding. */
+  function fitsHair(s, a) {
+    if (a.len && s.len && s.len.indexOf(a.len) === -1) return false;
+    if (a.time && s.time && s.time.indexOf(a.time) === -1) return false;
+    return true;
+  }
+
   function recommend(a, service) {
-    const pool = D.stylesFor(service).map(function (s) { return { s: s, n: scoreStyle(s, a) }; });
+    const all = D.stylesFor(service);
+    const fitting = all.filter(function (s) { return fitsHair(s, a); });
+    const usable = fitting.length ? fitting : all;
+    const pool = usable.map(function (s) { return { s: s, n: scoreStyle(s, a) }; });
     pool.sort(function (x, y) { return y.n - x.n; });
     const picks = [pool[0]];
     const otherFam = pool.filter(function (p) { return p.s.family !== pool[0].s.family; });
@@ -685,14 +697,18 @@
           if (st !== 'failed') return;
           statusEl.textContent = 'We could not find your face in this photo. Drag the shape onto your head.';
         },
-        onApplied: function (st) {
+        onApplied: function (st, mode) {
           const tools = document.querySelector('.tryon-tools');
           if (tools) tools.style.display = (st === 'done') ? 'none' : '';
           const lede = document.querySelector('.lede');
-          if (lede && st === 'done') lede.textContent = 'The style is painted into your own hair. Style off shows your photo as it is.';
+          if (lede && st === 'done') lede.textContent = mode === 'outline'
+            ? 'The shape of the cut, drawn on your photo. The light here was too dim to paint the hair in.'
+            : 'The style is painted into your own hair. Style off shows your photo as it is.';
           if (!statusEl) return;
           statusEl.textContent = st === 'done'
-            ? 'The style is painted into your own hair. Style off shows your photo as it is.'
+            ? (mode === 'outline'
+              ? 'This photo is too dark to paint the style in, so you are seeing the shape only. A photo near a window shows the fill.'
+              : 'The style is painted into your own hair. Style off shows your photo as it is.')
             : (st === 'NO_HAIR'
               ? 'We could not pick out your hair in this photo. Try one with your hair clearly lit.'
               : 'The style could not be applied to this photo. You can still show it to your barber.');
@@ -785,6 +801,13 @@
     }).join('') + '</div>';
   }
 
+  function dirWord(b) {
+    const n = (b.dirs || []).length;
+    if (n === 1) return 'One direction';
+    if (n === 2) return 'Two directions';
+    return 'Three directions';
+  }
+
   function viewBrief(id) {
     const b = briefById(id);
     if (!b) return go('/');
@@ -796,7 +819,11 @@
         (b.answers.note ? '<p class="small" style="margin-top:12px">Your note: “' + esc(b.answers.note) + '”</p>' : '') +
       '</div>' +
       '<div class="card"><div class="pad">' +
-        '<div class="between"><p class="eyebrow">Three directions</p><p class="tiny">For the barber</p></div>' +
+        '<div class="between"><p class="eyebrow">' + dirWord(b) + '</p><p class="tiny">For the barber</p></div>' +
+        (b.dirs && b.dirs.length < 3
+          ? '<p class="small" style="margin-top:10px">Only ' + (b.dirs.length === 1 ? 'one direction fits' : b.dirs.length + ' directions fit') +
+            ' the length and the styling time on this brief, so it shows those rather than filling the space with a cut that would not work.</p>'
+          : '') +
         '<div style="margin-top:14px">' + dirBlocks(b) + '</div>' +
       '</div></div>' +
       (b.shot || b.selfie ? '<div class="card" style="margin-top:14px"><div class="pad">' +
