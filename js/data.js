@@ -31,7 +31,7 @@
 
   const LENGTHS = [
     { id: 'buzz', label: 'Buzz cut', sub: 'Clipper short', art: head('M43 44c0-12 7-18 17-18s17 6 17 18c-4-5-10-7-17-7s-13 2-17 7z') },
-    { id: 'short', art: BEARD_ART.short, label: 'Short', sub: 'Above the ears', art: head('M39 52c0-17 9-26 21-26s21 9 21 26c0 4-1 6-1 6-3-9-10-14-20-14s-17 5-20 14c0 0-1-2-1-6z') },
+    { id: 'short', label: 'Short', sub: 'Above the ears', art: head('M39 52c0-17 9-26 21-26s21 9 21 26c0 4-1 6-1 6-3-9-10-14-20-14s-17 5-20 14c0 0-1-2-1-6z') },
     { id: 'medium', label: 'Medium', sub: 'Covers the ears', art: head('M37 54c0-19 10-29 23-29s23 10 23 29c0 7-1 11-2 14-3-11-11-17-21-17s-18 6-21 17c-1-3-2-7-2-14z') + '<path d="M38 56c-2 8-2 14 0 18 3-2 4-8 4-14zM82 56c2 8 2 14 0 18-3-2-4-8-4-14z" fill="#17140f" fill-opacity=".88"/>' },
     { id: 'long', label: 'Long', sub: 'Past the jaw', art: head('M36 52c0-20 10-31 24-31s24 11 24 31c0 8-1 13-2 17-3-12-11-18-22-18s-19 6-22 18c-1-4-2-9-2-17z') + '<path d="M36 58c-3 16-3 26-1 34 4-4 6-14 6-26zM84 58c3 16 3 26 1 34-4-4-6-14-6-26z" fill="#17140f" fill-opacity=".88"/>' }
   ];
