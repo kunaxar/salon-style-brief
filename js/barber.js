@@ -132,7 +132,7 @@
       return Math.max(430, 116 + whyLinesM[i].length * 36 + 12 + sayH + 24);
     });
     let H = 210 + blockHs.reduce(function (a, b) { return a + b + 22; }, 0) + 96;
-    H = Math.max(1620, H);
+    H = Math.max(900, H);
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
     const ctx = c.getContext('2d');
