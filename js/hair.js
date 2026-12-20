@@ -156,6 +156,68 @@
       return 'rgb(' + Math.round(sr * (1 - t) + rgb[0] * t) + ',' + Math.round(sg2 * (1 - t) + rgb[1] * t) + ',' + Math.round(sb * (1 - t) + rgb[2] * t) + ')';
     };
     const color = mix(opts.color || '#2a2019', sample, 0.32);
+
+    /* Is there enough hair detail in this photo to paint a texture with? A dark head in a
+       dim room gives a flat mass: every fill comes out as a slab with lines in it. When the
+       detail is not there, the preview shows the shape only and says why. */
+    let hairLum = 0, hairSd = 0;
+    {
+      const md = mask.canvas.getContext('2d').getImageData(0, 0, size, size).data;
+      const pd = g.getImageData(0, 0, size, size).data;
+      let n = 0, sum = 0, sq = 0;
+      for (let i = 0; i < md.length; i += 4) {
+        if (md[i + 3] < 180) continue;
+        const l = 0.299 * pd[i] + 0.587 * pd[i + 1] + 0.114 * pd[i + 2];
+        sum += l; sq += l * l; n++;
+      }
+      hairLum = n ? sum / n : 0;
+      hairSd = n ? Math.sqrt(Math.max(0, sq / n - hairLum * hairLum)) : 0;
+    }
+    if (hairLum < 85 || hairSd < 20) {
+      g.save();
+      g.globalAlpha = 0.45;
+      const shade = document.createElement('canvas');
+      shade.width = size; shade.height = size;
+      const shg = shade.getContext('2d');
+      shg.drawImage(mask.canvas, 0, 0);
+      shg.globalCompositeOperation = 'source-in';
+      shg.fillStyle = '#120d0a';
+      shg.fillRect(0, 0, size, size);
+      g.drawImage(shade, 0, 0);
+      g.restore();
+
+      /* The outline is the difference between two blurred copies of the hair mask: a thin,
+         soft line that follows the head, not the blocky mask edge itself. */
+      const ringA = document.createElement('canvas');
+      ringA.width = size; ringA.height = size;
+      const rag = ringA.getContext('2d');
+      rag.filter = 'blur(' + Math.max(2, Math.round(size / 140)) + 'px)';
+      rag.drawImage(mask.canvas, 0, 0);
+      rag.filter = 'none';
+
+      const ringB = document.createElement('canvas');
+      ringB.width = size; ringB.height = size;
+      const rbg = ringB.getContext('2d');
+      rbg.filter = 'blur(' + Math.max(5, Math.round(size / 48)) + 'px)';
+      rbg.drawImage(mask.canvas, 0, 0);
+      rbg.filter = 'none';
+
+      const edge = document.createElement('canvas');
+      edge.width = size; edge.height = size;
+      const eg = edge.getContext('2d');
+      eg.drawImage(ringA, 0, 0);
+      eg.globalCompositeOperation = 'source-in';
+      eg.fillStyle = '#f6efe2';
+      eg.fillRect(0, 0, size, size);
+      eg.globalCompositeOperation = 'destination-out';
+      eg.drawImage(ringB, 0, 0);
+      g.save();
+      g.globalAlpha = 0.5;
+      g.drawImage(edge, 0, 0);
+      g.restore();
+      return { canvas: out, coverage: own.coverage, mask: mask.canvas, mode: 'outline' };
+    }
+
     const tex = strands(size, size, color, opts.seed || 11);
     // darken the customer's own hair where the new shape does not cover it
     g.save();
@@ -298,20 +360,120 @@
     }
     const bw = Math.max(24, bx1 - bx0), bh = Math.max(24, by1 - by0);
 
-    /* tile their hair over the new silhouette, brushing it in the style's direction */
+    let seed = 3;
+    const rnd = function () { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+
+    /* Texture comes from several small patches of their own hair, averaged into one soft,
+       direction-free swatch. Tiling the whole head in a grid is what read as a slab with
+       comb lines: one narrow strip repeated across the cut. */
+    const pw = Math.max(10, Math.round(bw / 4)), ph = Math.max(10, Math.round(bh / 4));
+    const avg = document.createElement('canvas');
+    avg.width = pw; avg.height = ph;
+    const ag = avg.getContext('2d');
+    const ownData = own.canvas.getContext('2d').getImageData(bx0, by0, Math.max(1, bw), Math.max(1, bh)).data;
+    const hairAt = function (px, py) {
+      const ix = px - bx0, iy = py - by0;
+      if (ix < 0 || iy < 0 || ix >= bw || iy >= bh) return 0;
+      return ownData[(iy * bw + ix) * 4 + 3];
+    };
+    let taken = 0;
+    for (let t = 0; t < 200 && taken < 12; t++) {
+      const px = bx0 + Math.floor(rnd() * Math.max(1, bw - pw));
+      const py = by0 + Math.floor(rnd() * Math.max(1, bh - ph));
+      let hit = 0, cells = 0;
+      for (let yy = 0; yy < ph; yy += 2) for (let xx = 0; xx < pw; xx += 2) {
+        cells++;
+        if (hairAt(px + xx, py + yy) > 120) hit++;
+      }
+      if (hit < cells * 0.7) continue;
+      ag.globalAlpha = 1 / (taken + 1);          // running average of the patches
+      ag.drawImage(hairOnly, px, py, pw, ph, 0, 0, pw, ph);
+      taken++;
+    }
+    ag.globalAlpha = 1;
+
+    /* Match the swatch's brightness to the hair it came from, so the new shape does not
+       read as a darker block sitting on the head. */
+    if (taken) {
+      const lumOf = function (cv, alphaToo) {
+        const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+        let sum = 0, n = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (alphaToo && d[i + 3] < 120) continue;
+          sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++;
+        }
+        return n ? sum / n : 0;
+      };
+      const lHair = lumOf(hairOnly, true), lAvg = lumOf(avg, false);
+      /* How much detail is there to sample? A dim, dark head has almost none. */
+      let sd = 0;
+      {
+        const d = hairOnly.getContext('2d').getImageData(0, 0, size, size).data;
+        let n = 0, sq = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] < 120) continue;
+          const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          sq += (l - lHair) * (l - lHair); n++;
+        }
+        sd = n ? Math.sqrt(sq / n) : 0;
+      }
+      /* A very dark head in a dim photo gives nothing to sample: every fill comes out as a
+         flat mass with a visible edge. Rather than paint a slab, show the shape only. */
+      if (lHair < 85 || sd < 20) {
+        g.save();
+        g.globalAlpha = 0.55;
+        g.drawImage(dark, 0, 0);
+        g.restore();
+        const edge = document.createElement('canvas');
+        edge.width = size; edge.height = size;
+        const eg = edge.getContext('2d');
+        eg.filter = 'blur(' + Math.max(2, Math.round(size / 200)) + 'px)';
+        eg.drawImage(opts.maskCanvas, 0, 0);
+        eg.filter = 'none';
+        eg.globalCompositeOperation = 'source-in';
+        eg.fillStyle = '#f6efe2';
+        eg.fillRect(0, 0, size, size);
+        eg.globalCompositeOperation = 'destination-out';
+        const inner = document.createElement('canvas');
+        inner.width = size; inner.height = size;
+        const ig = inner.getContext('2d');
+        ig.filter = 'blur(' + Math.max(3, Math.round(size / 120)) + 'px)';
+        ig.drawImage(opts.maskCanvas, 0, 0);
+        ig.filter = 'none';
+        ig.globalCompositeOperation = 'destination-in';
+        ig.drawImage(opts.maskCanvas, 0, 0);
+        eg.drawImage(inner, 0, 0);
+        g.save();
+        g.globalAlpha = 0.9;
+        g.drawImage(edge, 0, 0);
+        g.restore();
+        return { canvas: out, coverage: own.coverage, mask: opts.maskCanvas, mode: 'outline' };
+      }
+      if (lAvg > 4 && lHair > 4) {
+        const k = Math.max(0.55, Math.min(1.9, lHair / lAvg));
+        ag.globalCompositeOperation = 'multiply';
+        const v = Math.round(255 * k);
+        ag.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')';
+        ag.fillRect(0, 0, pw, ph);
+        ag.globalCompositeOperation = 'source-over';
+      }
+    }
+
+    /* Lay the swatch over the new silhouette in small overlapping pieces, each turned a
+       little, so no grid and no single direction shows. */
     const fill = document.createElement('canvas');
     fill.width = size; fill.height = size;
     const fg = fill.getContext('2d');
-    const step = Math.round(Math.min(bw, bh) * 0.6);
-    let seed = 3;
-    const rnd = function () { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
-    for (let y = -bh; y < size + bh; y += step) {
-      for (let x = -bw; x < size + bw; x += step) {
+    const step = Math.max(6, Math.round(Math.min(pw, ph) * 0.55));
+    for (let y = -ph; y < size + ph; y += step) {
+      for (let x = -pw; x < size + pw; x += step) {
         fg.save();
         fg.translate(x + step / 2, y + step / 2);
-        fg.rotate((rnd() - 0.5) * 0.5);
-        fg.scale(1 + (rnd() - 0.5) * 0.2, 1 + (rnd() - 0.5) * 0.2);
-        fg.drawImage(hairOnly, bx0, by0, bw, bh, -bw / 2, -bh / 2, bw, bh);
+        fg.rotate((rnd() - 0.5) * 0.9);
+        const s2 = 1 + (rnd() - 0.5) * 0.35;
+        fg.scale(s2, s2);
+        fg.globalAlpha = 0.85;
+        fg.drawImage(avg, -pw / 2, -ph / 2, pw, ph);
         fg.restore();
       }
     }
@@ -340,13 +502,40 @@
     g.drawImage(dark, 0, 0);
     g.restore();
 
+    /* A few fine strands over the fill, so it does not read as one flat mass. */
+    const strand = document.createElement('canvas');
+    strand.width = size; strand.height = size;
+    const sg = strand.getContext('2d');
+    sg.drawImage(brush, 0, 0);
+    sg.globalCompositeOperation = 'source-atop';
+    sg.strokeStyle = 'rgba(255,246,232,0.10)';
+    sg.lineWidth = Math.max(1, size / 700);
+    for (let i = 0; i < 140; i++) {
+      const sx = bx0 + rnd() * bw, sy = by0 + rnd() * bh;
+      const len = (0.10 + rnd() * 0.22) * bh, lean = (rnd() - 0.5) * 0.5 * bw;
+      sg.beginPath();
+      sg.moveTo(sx, sy);
+      sg.quadraticCurveTo(sx + lean * 0.4, sy + len * 0.55, sx + lean, sy + len);
+      sg.stroke();
+    }
+    sg.globalCompositeOperation = 'source-over';
+
+    /* Feather the edge itself: a sharp silhouette cut is what makes the fill look like a
+       wig sitting on the head rather than hair. */
+    const softMask = document.createElement('canvas');
+    softMask.width = size; softMask.height = size;
+    const mg = softMask.getContext('2d');
+    mg.filter = 'blur(' + Math.max(3, Math.round(size / 110)) + 'px)';
+    mg.drawImage(opts.maskCanvas, 0, 0);
+    mg.filter = 'none';
+
     const layer = document.createElement('canvas');
     layer.width = size; layer.height = size;
     const lg = layer.getContext('2d');
-    lg.drawImage(brush, 0, 0);
+    lg.drawImage(strand, 0, 0);
     lg.globalCompositeOperation = 'destination-in';
-    lg.filter = 'blur(' + Math.max(2, Math.round(size / 220)) + 'px)';
-    lg.drawImage(opts.maskCanvas, 0, 0);
+    lg.filter = 'blur(' + Math.max(2, Math.round(size / 240)) + 'px)';
+    lg.drawImage(softMask, 0, 0);
     lg.filter = 'none';
     lg.globalCompositeOperation = 'source-over';
 
