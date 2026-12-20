@@ -117,7 +117,22 @@
 
   /* the full brief as one shareable card */
   async function briefCard(brief) {
-    const W = 1080, H = 1620;
+    const W = 1080;
+    const dirsM = brief.dirs.map(D.style);
+    const twM = W - 328 - 96;
+    /* measure on a scratch context so the card is exactly as tall as its content */
+    const scratch = document.createElement('canvas').getContext('2d');
+    const sayFont = '400 24px -apple-system, system-ui, sans-serif';
+    scratch.font = sayFont;
+    const sayLinesM = dirsM.map(function (s) { return wrap(scratch, s.say, twM - 40); });
+    scratch.font = '400 26px -apple-system, system-ui, sans-serif';
+    const whyLinesM = dirsM.map(function (s) { return wrap(scratch, s.why, twM).slice(0, 3); });
+    const blockHs = dirsM.map(function (s, i) {
+      const sayH = 74 + sayLinesM[i].length * 32 + 16;
+      return Math.max(430, 116 + whyLinesM[i].length * 36 + 12 + sayH + 24);
+    });
+    let H = 210 + blockHs.reduce(function (a, b) { return a + b + 22; }, 0) + 96;
+    H = Math.max(1620, H);
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
     const ctx = c.getContext('2d');
@@ -132,10 +147,13 @@
     ctx.fillText('Style brief · ' + dateLabel(brief.createdAt), 64, 144);
 
     let y = 210;
-    const dirs = brief.dirs.map(D.style);
+    const dirs = dirsM;
+    const tw = twM;
+    const sayLines = sayLinesM;
     for (let i = 0; i < dirs.length; i++) {
       const s = dirs[i];
-      const blockH = 430;
+      const sayH = 74 + sayLines[i].length * 32 + 16;
+      const blockH = blockHs[i];
       ctx.fillStyle = '#ffffff';
       roundRect(ctx, 48, y - 26, W - 96, blockH, 28); ctx.fill();
       try {
@@ -143,7 +161,6 @@
         drawCover(ctx, img, 76, y, 220, 275);
       } catch (e) {}
       const tx = 328;
-      const tw = W - tx - 96;
       ctx.fillStyle = '#b04a2c';
       ctx.font = '700 22px -apple-system, system-ui, sans-serif';
       ctx.fillText('DIRECTION ' + (i + 1), tx, y + 24);
@@ -154,13 +171,13 @@
       ctx.font = '400 26px -apple-system, system-ui, sans-serif';
       const y2 = para(ctx, s.why, tx, y + 116, tw, 36, 3);
       ctx.fillStyle = '#f6e6df';
-      roundRect(ctx, tx, y2 + 12, tw, 130, 16); ctx.fill();
+      roundRect(ctx, tx, y2 + 12, tw, sayH, 16); ctx.fill();
       ctx.fillStyle = '#8d3a22';
       ctx.font = '700 20px -apple-system, system-ui, sans-serif';
       ctx.fillText('SAY THIS TO THE BARBER', tx + 20, y2 + 46);
       ctx.fillStyle = '#3a2018';
-      ctx.font = '400 24px -apple-system, system-ui, sans-serif';
-      para(ctx, s.say, tx + 20, y2 + 80, tw - 40, 32, 2);
+      ctx.font = sayFont;
+      para(ctx, s.say, tx + 20, y2 + 80, tw - 40, 32, sayLines[i].length);
       y += blockH + 22;
     }
 
