@@ -629,15 +629,47 @@
     );
   }
 
+  function viewCompare(styles, chosen) {
+    const st = D.style(chosen) || {};
+    screen(
+      '<div class="block" style="padding-bottom:8px">' +
+        '<h2 class="display">Your photo, the style</h2>' +
+        '<p class="lede">Side by side at the same size. Nothing is drawn over your face: a front photo cannot show how a cut would sit on you, so we do not pretend it can.</p>' +
+        '<div class="opts two" style="margin-top:16px">' +
+          '<div class="opt" style="padding:0;overflow:hidden">' +
+            '<img src="' + draft.selfie + '" alt="Your photo" style="width:100%;display:block">' +
+            '<div class="lbl">You</div></div>' +
+          '<div class="opt" style="padding:0;overflow:hidden">' +
+            '<img src="' + st.img + '" alt="" style="width:100%;display:block">' +
+            '<div class="lbl">' + (st.name || 'The style') + '</div></div>' +
+        '</div>' +
+        '<p class="tiny center" style="margin-top:8px;opacity:.8">The cut itself is in the style photos, and your barber has the final say.</p>' +
+        '<p class="tiny center" style="margin-top:2px;opacity:.8">This is the front only. One photo cannot show the sides or the back, so your barber shapes those.</p>' +
+        '<div class="stylerow">' + styles.map(function (s) {
+          return '<button class="styleswatch ' + (s.id === chosen ? 'sel' : '') + '" data-act="tryon-style" data-id="' + s.id + '">' +
+            '<span class="prev"><img src="' + s.img + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block"></span>' +
+            '<span class="nm">' + s.name + '</span></button>';
+        }).join('') + '</div>' +
+      '</div>' +
+      '<div class="grow"></div>' +
+      '<div class="footer-actions">' +
+        '<button class="btn accent" data-act="tryon-done">Use this style</button>' +
+        '<button class="linkbtn" data-act="selfie-retake">Change photo</button>' +
+      '</div>',
+      { title: 'Preview', step: 4 }
+    );
+  }
+
   function viewTryOn() {
     if (!draft) return go('/');
     const styles = D.stylesFor(draft.service);
     const chosen = draft.tryonStyle || styles[0].id;
     const color = (D.style(chosen) || {}).hairColor || null;
+    if (draft.selfie) return viewCompare(styles, chosen);
     screen(
       '<div class="block" style="padding-bottom:8px">' +
         '<h2 class="display">See it on you</h2>' +
-        '<p class="lede">Take a photo or pick one from your gallery. We find your hair and paint the style into it.</p>' +
+        '<p class="lede">Take a photo or pick one from your gallery. We put it next to the style you picked so you can compare.</p>' +
         (draft.selfie ? '' :
           '<div class="opts two" style="margin-top:16px">' +
             '<button class="opt" data-act="selfie" data-mode="camera"><div class="art" style="min-height:64px">' +
@@ -649,7 +681,7 @@
           '</div>' +
           '<div class="notice" style="margin-top:14px">' +
             '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 5.2v.1" stroke-linecap="round"/></svg>' +
-            '<div>This paints the style\'s colour and texture into your own hair. It is a guide, not a photograph of the finished cut.</div>' +
+            '<div>We do not paint the style onto your photo. You compare your own photo with the style photo, and the brief tells your barber what changes.</div>' +
           '</div>'
         ) +
         (draft.selfie ?
@@ -706,7 +738,9 @@
           /* Does this cut need more hair than they have? Then the drawing can only show its
              shape, and the screen has to say the length is not there yet. */
           const rank = { buzz: 0, short: 1, medium: 2, long: 3 };
-          const picked = window.SB_DATA.style(chosen);
+          /* read the style at call time: the swatch changes it without re-rendering this screen */
+          const nowId = draft.tryonStyle || styles[0].id;
+          const picked = window.SB_DATA.style(nowId);
           const mine = draft.answers.len;
           let adds = false;
           if (picked && picked.len && picked.len.length && mine && rank[mine] != null) {
@@ -714,9 +748,13 @@
             adds = need > rank[mine];
           }
           statusEl.textContent = st === 'done'
-            ? (adds
-              ? 'This cut needs more hair than you have now. The line shows its shape; the length has to grow in first.'
-              : 'The cut is drawn as an outline on your photo. It shows the shape, not the colour.')
+            ? (mode === 'keeps'
+              ? (adds
+                ? 'This cut needs more hair than you have now. There is nothing to take off yet; the length has to grow in first.'
+                : 'This cut keeps the length you have and only changes the shape.')
+              : (adds
+                ? 'This cut needs more hair than you have now. The line shows where it would end; the length has to grow in first.'
+                : 'The line shows where this cut takes hair off. The tinted part comes off.'))
             : (st === 'NO_HAIR'
               ? 'We could not pick out your hair in this photo. Try one with your hair clearly lit.'
               : 'The style could not be applied to this photo. You can still show it to your barber.');
