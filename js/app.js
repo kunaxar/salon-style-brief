@@ -85,6 +85,7 @@
      styling time are hard filters, not points: a Short head must never be handed Long
      layers. If that leaves fewer than three, the brief says so instead of padding. */
   function fitsHair(s, a) {
+    if (a.hair && s.hair && s.hair.indexOf(a.hair) === -1) return false;
     if (a.blen && s.blen && s.blen.indexOf(a.blen) === -1) return false;
     if (a.len && s.len && s.len.indexOf(a.len) === -1) return false;
     if (a.time && s.time && s.time.indexOf(a.time) === -1) return false;
