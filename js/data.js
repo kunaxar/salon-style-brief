@@ -158,25 +158,61 @@
   ];
 
 
+
+  /* colour swatches: one circle, with the grey share drawn as a wedge of the actual size */
+  function swatch(dark, light, frac, extra) {
+    const r = 30, cx = 60, cy = 48;
+    let wedge = '';
+    if (frac > 0) {
+      const a = frac * Math.PI * 2 - Math.PI / 2;
+      const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
+      const large = frac > 0.5 ? 1 : 0;
+      wedge = '<path d="M' + cx + ' ' + cy + ' L' + cx + ' ' + (cy - r) +
+        ' A' + r + ' ' + r + ' 0 ' + large + ' 1 ' + x.toFixed(1) + ' ' + y.toFixed(1) +
+        ' Z" fill="' + light + '"/>';
+    }
+    return '<svg viewBox="0 0 120 96" fill="none">' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + dark + '"/>' +
+      wedge + (extra || '') +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" stroke="' + ink + '" stroke-width="2.4"/></svg>';
+  }
+  const GREY_ART = {
+    none: swatch('#2b2118', '#cfc7bd', 0),
+    some: swatch('#2b2118', '#cfc7bd', 0.3),
+    half: swatch('#2b2118', '#cfc7bd', 0.5),
+    most: swatch('#2b2118', '#cfc7bd', 0.85)
+  };
+  const HIST_ART = {
+    never: swatch('#2b2118', '#cfc7bd', 0, '<circle cx="60" cy="48" r="8" fill="none" stroke="#f7f3ec" stroke-width="2.4"/>'),
+    box: swatch('#2b2118', '#cfc7bd', 0.5, '<path d="M40 40h40" stroke="#f7f3ec" stroke-width="3"/>'),
+    salon: swatch('#2b2118', '#cfc7bd', 0.5, '<path d="M40 38h40M40 58h40" stroke="#f7f3ec" stroke-width="3"/>'),
+    unsure: swatch('#2b2118', '#cfc7bd', 0.5, '<text x="60" y="58" text-anchor="middle" font-size="26" fill="#f7f3ec" font-family="Georgia,serif">?</text>')
+  };
+  const TARGET_ART = {
+    cover: swatch('#2b2118', '#2b2118', 0),
+    blend: swatch('#5a534c', '#cfc7bd', 0.5),
+    darker: swatch('#171310', '#171310', 0),
+    brighter: swatch('#8a5a33', '#c8935a', 0.5)
+  };
   const COLOUR_GREY = [
-    { id: 'none', label: 'No grey', sub: 'Still fully dark' },
-    { id: 'some', label: 'A little grey', sub: 'Temples or sides' },
-    { id: 'half', label: 'Half and half', sub: 'Evenly mixed' },
-    { id: 'most', label: 'Mostly grey', sub: 'More grey than dark' }
+    { id: 'none', art: GREY_ART.none, label: 'No grey', sub: 'Still fully dark' },
+    { id: 'some', art: GREY_ART.some, label: 'A little grey', sub: 'Temples or sides' },
+    { id: 'half', art: GREY_ART.half, label: 'Half and half', sub: 'Evenly mixed' },
+    { id: 'most', art: GREY_ART.most, label: 'Mostly grey', sub: 'More grey than dark' }
   ];
 
   const COLOUR_HISTORY = [
-    { id: 'never', label: 'Never coloured', sub: 'First time' },
-    { id: 'box', label: 'Box dye at home', sub: 'From a packet' },
-    { id: 'salon', label: 'Salon colour before', sub: 'Done in a chair' },
-    { id: 'unsure', label: 'Not sure', sub: 'Cannot remember' }
+    { id: 'never', art: HIST_ART.never, label: 'Never coloured', sub: 'First time' },
+    { id: 'box', art: HIST_ART.box, label: 'Box dye at home', sub: 'From a packet' },
+    { id: 'salon', art: HIST_ART.salon, label: 'Salon colour before', sub: 'Done in a chair' },
+    { id: 'unsure', art: HIST_ART.unsure, label: 'Not sure', sub: 'Cannot remember' }
   ];
 
   const COLOUR_TARGET = [
-    { id: 'cover', label: 'Cover the grey', sub: 'One even shade' },
-    { id: 'blend', label: 'Blend it in', sub: 'Soften, do not hide' },
-    { id: 'darker', label: 'Go darker', sub: 'Deepen the shade' },
-    { id: 'brighter', label: 'Lighter or brighter', sub: 'Lift or add tone' }
+    { id: 'cover', art: TARGET_ART.cover, label: 'Cover the grey', sub: 'One even shade' },
+    { id: 'blend', art: TARGET_ART.blend, label: 'Blend it in', sub: 'Soften, do not hide' },
+    { id: 'darker', art: TARGET_ART.darker, label: 'Go darker', sub: 'Deepen the shade' },
+    { id: 'brighter', art: TARGET_ART.brighter, label: 'Lighter or brighter', sub: 'Lift or add tone' }
   ];
 
   const COLOUR_QUESTIONS = [
