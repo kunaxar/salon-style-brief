@@ -670,7 +670,7 @@
               '<span class="nm">' + s.name + '</span></button>';
           }).join('') + '</div>' +
           '<p class="tiny center" id="tryon-status" style="margin-top:6px">Placing the style over your head…</p>' +
-          '<p class="tiny center" id="tryon-note" style="margin-top:4px;opacity:.8">The colour and texture are painted into your own hair, so the hairline and edges are yours. The cut\'s shape is in the style photos, and your barber has the final say.</p>' +
+          '<p class="tiny center" id="tryon-note" style="margin-top:4px;opacity:.8">The outline shows the shape of the cut on your own photo. It does not show colour or texture. The cut itself is in the style photos, and your barber has the final say.</p>' +
           '<p class="tiny center" style="margin-top:2px;opacity:.8">This is the front only. One photo cannot show the sides or the back, so your barber shapes those.</p>'
         : '') +
       '</div>' +
@@ -701,18 +701,10 @@
           const tools = document.querySelector('.tryon-tools');
           if (tools) tools.style.display = (st === 'done') ? 'none' : '';
           const lede = document.querySelector('.lede');
-          if (lede && st === 'done') lede.textContent = mode === 'outline'
-            ? 'The shape of the cut, drawn on your photo. The light here was too dim to paint the hair in.'
-            : 'The style is painted into your own hair. Style off shows your photo as it is.';
-          const noteEl = document.getElementById('tryon-note');
-          if (noteEl) noteEl.textContent = mode === 'outline'
-            ? 'The light here was too dim to paint the colour and texture in, so the shape is drawn on your photo instead. The cut itself is in the style photos, and your barber has the final say.'
-            : 'The colour and texture are painted into your own hair, so the hairline and edges are yours. The cut\'s shape is in the style photos, and your barber has the final say.';
+          if (lede && st === 'done') lede.textContent = 'The shape of the cut, drawn on your photo. Style off shows your photo as it is.';
           if (!statusEl) return;
           statusEl.textContent = st === 'done'
-            ? (mode === 'outline'
-              ? 'This photo is too dark to paint the style in, so you are seeing the shape only. A photo near a window shows the fill.'
-              : 'The style is painted into your own hair. Style off shows your photo as it is.')
+            ? 'The cut is drawn as an outline on your photo. It shows the shape, not the colour.'
             : (st === 'NO_HAIR'
               ? 'We could not pick out your hair in this photo. Try one with your hair clearly lit.'
               : 'The style could not be applied to this photo. You can still show it to your barber.');
