@@ -398,7 +398,9 @@
     if (!draft) return go('/');
     const r = draft.read;
     const rows = [
-      { key: 'len', label: 'Length', list: D.LENGTHS, from: 'pick', note: 'The hair was hard to see in this photo. Pick the closest.' },
+      { key: 'len', label: 'Length', list: D.LENGTHS, from: 'pick', note: (r && r.lenReason === 'mixed'
+        ? 'The photo gives a mixed read on the length. Pick the closest.'
+        : 'The hair was hard to see in this photo. Pick the closest.') },
       { key: 'hair', label: 'Hair', list: D.HAIR_TYPES, from: 'pick', note: 'One photo cannot tell this for sure. Pick the closest.' },
       { key: 'face', label: 'Face shape', list: D.FACES, from: 'pick', note: 'One photo cannot tell this for sure. Pick the closest.' }
     ];
@@ -470,7 +472,7 @@
       if (!draft.answers.len) draft.readEdit = 'len';
       else if (!draft.answers.face) draft.readEdit = 'face';
       else if (!draft.answers.hair) draft.readEdit = 'hair';
-      draft.read = { len: res.len, hair: res.hair, face: res.face, coverage: res.coverage, lenConfidence: res.lenConfidence || 0,
+      draft.read = { len: res.len, hair: res.hair, face: res.face, coverage: res.coverage, lenConfidence: res.lenConfidence || 0, lenReason: res.lenReason || null,
                      faceConfidence: res.faceConfidence || 0, hairConfidence: res.hairConfidence || 0 };
       draft.readShot = res.preview || draft.readShot || null;
       draft.readFail = null;
@@ -653,7 +655,8 @@
               '<span class="nm">' + s.name + '</span></button>';
           }).join('') + '</div>' +
           '<p class="tiny center" id="tryon-status" style="margin-top:6px">Placing the style over your head…</p>' +
-          '<p class="tiny center" style="margin-top:4px;opacity:.8">The colour and texture are painted into your own hair, so the hairline and edges are yours. The cut\'s shape is in the style photos, and your barber has the final say.</p>'
+          '<p class="tiny center" style="margin-top:4px;opacity:.8">The colour and texture are painted into your own hair, so the hairline and edges are yours. The cut\'s shape is in the style photos, and your barber has the final say.</p>' +
+          '<p class="tiny center" style="margin-top:2px;opacity:.8">This is the front only. One photo cannot show the sides or the back, so your barber shapes those.</p>'
         : '') +
       '</div>' +
       '<div class="grow"></div>' +
