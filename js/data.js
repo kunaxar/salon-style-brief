@@ -31,7 +31,7 @@
 
   const LENGTHS = [
     { id: 'buzz', label: 'Buzz cut', sub: 'Clipper short', art: head('M43 44c0-12 7-18 17-18s17 6 17 18c-4-5-10-7-17-7s-13 2-17 7z') },
-    { id: 'short', label: 'Short', sub: 'Above the ears', art: head('M39 52c0-17 9-26 21-26s21 9 21 26c0 4-1 6-1 6-3-9-10-14-20-14s-17 5-20 14c0 0-1-2-1-6z') },
+    { id: 'short', art: BEARD_ART.short, label: 'Short', sub: 'Above the ears', art: head('M39 52c0-17 9-26 21-26s21 9 21 26c0 4-1 6-1 6-3-9-10-14-20-14s-17 5-20 14c0 0-1-2-1-6z') },
     { id: 'medium', label: 'Medium', sub: 'Covers the ears', art: head('M37 54c0-19 10-29 23-29s23 10 23 29c0 7-1 11-2 14-3-11-11-17-21-17s-18 6-21 17c-1-3-2-7-2-14z') + '<path d="M38 56c-2 8-2 14 0 18 3-2 4-8 4-14zM82 56c2 8 2 14 0 18-3-2-4-8-4-14z" fill="#17140f" fill-opacity=".88"/>' },
     { id: 'long', label: 'Long', sub: 'Past the jaw', art: head('M36 52c0-20 10-31 24-31s24 11 24 31c0 8-1 13-2 17-3-12-11-18-22-18s-19 6-22 18c-1-4-2-9-2-17z') + '<path d="M36 58c-3 16-3 26-1 34 4-4 6-14 6-26zM84 58c3 16 3 26 1 34-4-4-6-14-6-26z" fill="#17140f" fill-opacity=".88"/>' }
   ];
@@ -89,23 +89,66 @@
   ];
 
 
+
+  /* small line drawings for the beard questions: a jaw outline plus the beard mass */
+  function bface(inner) {
+    return '<svg viewBox="0 0 120 96" fill="none" stroke="' + ink + '" stroke-width="2.4" stroke-linejoin="round">' +
+      '<path d="M36 34c0-11 10-19 24-19s24 8 24 19" stroke-linecap="round"/>' +
+      '<path d="M36 34c0 26 10 44 24 44s24-18 24-44"/>' + inner + '</svg>';
+  }
+  const BEARD_ART = {
+    clean: bface('<path d="M44 52c6 6 26 6 32 0" stroke-opacity=".25"/>'),
+    stubble: bface('<path d="M40 46c2 20 10 30 20 30s18-10 20-30c-5 9-11 13-20 13s-15-4-20-13z" fill="' + ink + '" fill-opacity=".12"/>'),
+    short: bface('<path d="M38 44c1 22 11 34 22 34s21-12 22-34c-5 10-12 15-22 15s-17-5-22-15z" fill="' + ink + '" fill-opacity=".26"/>'),
+    full: bface('<path d="M36 40c0 28 12 40 24 40s24-12 24-40c-6 12-13 18-24 18s-18-6-24-18z" fill="' + ink + '" fill-opacity=".42"/>'),
+    patchy: bface('<circle cx="50" cy="58" r="4" fill="' + ink + '" fill-opacity=".3"/><circle cx="64" cy="52" r="3" fill="' + ink + '" fill-opacity=".3"/><circle cx="72" cy="62" r="4" fill="' + ink + '" fill-opacity=".3"/><circle cx="58" cy="70" r="3" fill="' + ink + '" fill-opacity=".3"/>'),
+    even: bface('<path d="M38 44c1 22 11 34 22 34s21-12 22-34c-5 10-12 15-22 15s-17-5-22-15z" fill="' + ink + '" fill-opacity=".3"/>'),
+    strong: bface('<path d="M34 38c0 30 13 44 26 44s26-14 26-44c-6 13-14 19-26 19s-20-6-26-19z" fill="' + ink + '" fill-opacity=".5"/>'),
+    cheekhigh: bface('<path d="M38 40c6 6 14 9 22 9s16-3 22-9" stroke-width="3"/><path d="M40 46c1 22 10 32 20 32s19-10 20-32" fill="' + ink + '" fill-opacity=".18"/>'),
+    cheeknatural: bface('<path d="M38 48c6 4 14 6 22 6s16-2 22-6" stroke-width="3" stroke-dasharray="3 4"/><path d="M40 52c1 20 10 28 20 28s19-8 20-28" fill="' + ink + '" fill-opacity=".18"/>'),
+    necksharp: bface('<path d="M40 44c1 20 9 28 20 28s19-8 20-28" fill="' + ink + '" fill-opacity=".18"/><path d="M40 72h40" stroke-width="3"/>')
+  };
+
+
+  const BEARD_DISLIKES = [
+    { id: 'bcheeks', label: 'Too much off the cheeks' },
+    { id: 'bline', label: 'Line was uneven' },
+    { id: 'bneck', label: 'Neck line too high' },
+    { id: 'bpatch', label: 'Patchy spots showed' },
+    { id: 'bnothing', label: 'Nothing, last one was fine' }
+  ];
+
+  const COLOUR_DISLIKES = [
+    { id: 'cwarm', label: 'Came out too warm' },
+    { id: 'cgrey', label: 'Grey showed through' },
+    { id: 'cdark', label: 'Came out too dark' },
+    { id: 'cfade', label: 'Faded within a fortnight' },
+    { id: 'cnothing', label: 'Nothing, last one was fine' }
+  ];
+
+  function dislikesFor(service) {
+    if (service === 'beard') return BEARD_DISLIKES;
+    if (service === 'colour') return COLOUR_DISLIKES;
+    return DISLIKES;
+  }
+
   const BEARD_LENGTHS = [
-    { id: 'clean', label: 'Clean shaven', sub: 'Or a day of stubble' },
-    { id: 'stubble', label: 'Stubble', sub: 'Under a week' },
+    { id: 'clean', art: BEARD_ART.clean, label: 'Clean shaven', sub: 'Or a day of stubble' },
+    { id: 'stubble', art: BEARD_ART.stubble, label: 'Stubble', sub: 'Under a week' },
     { id: 'short', label: 'Short beard', sub: 'Trimmed close' },
-    { id: 'full', label: 'Full beard', sub: 'A few centimetres or more' }
+    { id: 'full', art: BEARD_ART.full, label: 'Full beard', sub: 'A few centimetres or more' }
   ];
 
   const BEARD_GROWTH = [
-    { id: 'patchy', label: 'Patchy', sub: 'Thin on the cheeks or chin' },
-    { id: 'even', label: 'Even', sub: 'Covers without gaps' },
-    { id: 'strong', label: 'Strong', sub: 'Dense and fast growing' }
+    { id: 'patchy', art: BEARD_ART.patchy, label: 'Patchy', sub: 'Thin on the cheeks or chin' },
+    { id: 'even', art: BEARD_ART.even, label: 'Even', sub: 'Covers without gaps' },
+    { id: 'strong', art: BEARD_ART.strong, label: 'Strong', sub: 'Dense and fast growing' }
   ];
 
   const BEARD_LINES = [
-    { id: 'cheekhigh', label: 'Cheek line high', sub: 'Sharper, higher on the cheek' },
-    { id: 'cheeknatural', label: 'Cheek line natural', sub: 'Follow how it grows' },
-    { id: 'necksharp', label: 'Neck line sharp', sub: 'Clean line under the jaw' }
+    { id: 'cheekhigh', art: BEARD_ART.cheekhigh, label: 'Cheek line high', sub: 'Sharper, higher on the cheek' },
+    { id: 'cheeknatural', art: BEARD_ART.cheeknatural, label: 'Cheek line natural', sub: 'Follow how it grows' },
+    { id: 'necksharp', art: BEARD_ART.necksharp, label: 'Neck line sharp', sub: 'Clean line under the jaw' }
   ];
 
   const BEARD_QUESTIONS = [
@@ -250,6 +293,9 @@
     BEARD_GROWTH: BEARD_GROWTH,
     BEARD_LINES: BEARD_LINES,
     questionsFor: questionsFor,
+    BEARD_DISLIKES: BEARD_DISLIKES,
+    COLOUR_DISLIKES: COLOUR_DISLIKES,
+    dislikesFor: dislikesFor,
     LENGTHS: LENGTHS,
     HAIR_TYPES: HAIR_TYPES,
     FACES: FACES,
