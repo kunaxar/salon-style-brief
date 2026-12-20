@@ -196,6 +196,148 @@
     });
   }
 
+
+  /* ---- the cut's own shape, warped onto this head ---- */
+  function loadImage(src) {
+    return new Promise(function (res, rej) {
+      const i = new Image();
+      i.crossOrigin = 'anonymous';
+      i.onload = function () { res(i); };
+      i.onerror = rej;
+      i.src = src;
+    });
+  }
+
+  function coverMap(w, h, size) {
+    const sc = Math.max(size / w, size / h);
+    return { sc: sc, ox: (size - w * sc) / 2, oy: (size - h * sc) / 2 };
+  }
+
+  /* Warp the chosen style's own hair silhouette onto the customer's head: eye line for the
+     angle, face width for the scale, the hairline landmark for the height. The result is the
+     cut's shape on their photo, not their own hair traced back at them. */
+  async function outlineFor(photo, size, opts) {
+    opts = opts || {};
+    if (!opts.styleImg || !window.SB_READ || !window.SB_READ.landmarks) return null;
+    let styleImg;
+    try { styleImg = await loadImage(opts.styleImg); } catch (e) { return null; }
+    const lmS = await window.SB_READ.landmarks(styleImg).catch(function () { return null; });
+    const lmB = await window.SB_READ.landmarks(photo).catch(function () { return null; });
+    if (!lmS || !lmB) return null;
+
+    const ms = await maskFor(styleImg, size);
+    const mb = await maskFor(photo, size);
+    if (!ms || !mb || ms.coverage < 0.004) return null;
+
+    const mS = coverMap(styleImg.width, styleImg.height, size);
+    const mB = coverMap(photo.width, photo.height, size);
+    const PS = function (i) { return { x: mS.ox + lmS[i].x * styleImg.width * mS.sc, y: mS.oy + lmS[i].y * styleImg.height * mS.sc }; };
+    const PB = function (i) { return { x: mB.ox + lmB[i].x * photo.width * mB.sc, y: mB.oy + lmB[i].y * photo.height * mB.sc }; };
+
+    const sEye = { x: (PS(33).x + PS(263).x) / 2, y: (PS(33).y + PS(263).y) / 2 };
+    const bEye = { x: (PB(33).x + PB(263).x) / 2, y: (PB(33).y + PB(263).y) / 2 };
+    const sW = Math.hypot(PS(234).x - PS(454).x, PS(234).y - PS(454).y);
+    const bW = Math.hypot(PB(234).x - PB(454).x, PB(234).y - PB(454).y);
+    if (!sW || !bW) return null;
+    const sAng = Math.atan2(PS(263).y - PS(33).y, PS(263).x - PS(33).x);
+    const bAng = Math.atan2(PB(263).y - PB(33).y, PB(263).x - PB(33).x);
+    const rot = bAng - sAng;
+    const sc = bW / sW;
+
+    const warped = document.createElement('canvas');
+    warped.width = size; warped.height = size;
+    const wg = warped.getContext('2d');
+    wg.save();
+    wg.translate(bEye.x, bEye.y);
+    wg.rotate(rot);
+    wg.scale(sc, sc);
+    wg.translate(-sEye.x, -sEye.y);
+    wg.drawImage(ms.canvas, 0, 0);
+    wg.restore();
+
+    /* Vertical placement: put the style's hair over the customer's hair rather than over a
+       landmark. Anchoring to the hairline pushed every style up and off the head, because the
+       style photos carry more hair above the hairline than most customers have. Centring the
+       two hair regions keeps the drawing on the head; a style longer than their hair then
+       reads as capped, which is the honest answer. */
+    const centroid = function (cv) {
+      const d = cv.getContext('2d').getImageData(0, 0, size, size).data;
+      let sx = 0, sy = 0, n = 0;
+      for (let y = 0; y < size; y += 2) {
+        for (let x = 0; x < size; x += 2) {
+          const i = (y * size + x) * 4 + 3;
+          if (d[i] > 120) { sx += x; sy += y; n++; }
+        }
+      }
+      return n ? { x: sx / n, y: sy / n } : null;
+    };
+    const cS = centroid(warped), cB = centroid(mb.canvas);
+    if (!cS || !cB) return null;
+    const dx = cB.x - cS.x, dy = cB.y - cS.y;
+    const placed = document.createElement('canvas');
+    placed.width = size; placed.height = size;
+    const pg = placed.getContext('2d');
+    pg.drawImage(warped, dx, dy);
+
+    /* how much of the style's shape falls outside the customer's own hair */
+    const wd = pg.getImageData(0, 0, size, size).data;
+    const bd = mb.canvas.getContext('2d').getImageData(0, 0, size, size).data;
+    let inStyle = 0, inBoth = 0;
+    for (let i = 3; i < wd.length; i += 4) {
+      if (wd[i] <= 120) continue;
+      inStyle++;
+      if (bd[i] > 120) inBoth++;
+    }
+    if (!inStyle) return null;
+    const overlap = inBoth / inStyle;
+
+    /* the cut line is the part of that shape the customer's hair can actually reach */
+    const inter = document.createElement('canvas');
+    inter.width = size; inter.height = size;
+    const ig2 = inter.getContext('2d');
+    ig2.drawImage(placed, 0, 0);
+    ig2.globalCompositeOperation = 'destination-in';
+    ig2.drawImage(mb.canvas, 0, 0);
+
+    const out = document.createElement('canvas');
+    out.width = size; out.height = size;
+    const og2 = out.getContext('2d');
+    og2.drawImage(photo, mB.ox, mB.oy, photo.width * mB.sc, photo.height * mB.sc);
+
+    const cutPaths = outlinePaths(inter, size, 110, Math.max(2, size / 170));
+    const hairPaths = outlinePaths(mb.canvas, size, 110, Math.max(2, size / 150));
+
+    og2.save();
+    if (hairPaths && hairPaths.length) {
+      og2.strokeStyle = 'rgba(246,239,226,0.32)';
+      og2.lineWidth = Math.max(1, Math.round(size / 420));
+      og2.lineJoin = 'round'; og2.lineCap = 'round';
+      hairPaths.forEach(function (pts) { strokePath(og2, pts); });
+    }
+    if (cutPaths && cutPaths.length) {
+      og2.strokeStyle = 'rgba(255,252,245,0.95)';
+      og2.lineWidth = Math.max(2, Math.round(size / 230));
+      og2.lineJoin = 'round'; og2.lineCap = 'round';
+      cutPaths.forEach(function (pts) { strokePath(og2, pts); });
+    }
+    og2.restore();
+
+    return { canvas: out, mode: 'cut', overlap: overlap, capped: overlap < 0.75 };
+  }
+
+  function strokePath(g, pts) {
+    if (!pts || pts.length < 3) return;
+    g.beginPath();
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+      g.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+    }
+    g.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+    g.closePath();
+    g.stroke();
+  }
+
   async function apply(photo, size, opts) {
     opts = opts || {};
     const own = await maskFor(photo, size);
@@ -613,5 +755,5 @@
     return { canvas: out, coverage: own.coverage, mask: opts.maskCanvas, mode: 'shape' };
   }
 
-  window.SB_HAIR = { apply: apply, applyCut: applyCut, applyShape: applyShape, maskFor: maskFor };
+  window.SB_HAIR = { apply: apply, applyCut: applyCut, applyShape: applyShape, maskFor: maskFor, outlineFor: outlineFor };
 })();
