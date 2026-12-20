@@ -1158,6 +1158,7 @@
       '<div class="footer-actions">' +
         '<button class="btn soft" data-act="nav" data-to="/portfolio">Salon portfolio · ' + done.length + '</button>' +
         '<button class="linkbtn" data-act="nav" data-to="/">Customer view</button>' +
+        '<button class="linkbtn" style="font-size:13px;opacity:.8" data-act="nav" data-to="/owner">Owner view</button>' +
         '<div class="footer-note">History is kept in this browser on this device. A brief reaches you on another device only through the link the customer shares.</div>' +
       '</div>',
       { title: 'Barber view', back: false }
@@ -1349,6 +1350,51 @@
     );
   }
 
+  function viewOwner() {
+    const briefs = store.briefs || [];
+    const customers = (store.customers || []).filter(function (c) {
+      return briefs.some(function (b) { return b.customerId === c.id; });
+    });
+    const withPhoto = briefs.filter(function (b) { return b.shot || b.selfie; }).length;
+    const returned = customers.filter(function (c) {
+      return briefs.filter(function (b) { return b.customerId === c.id; }).length > 1;
+    }).length;
+    const demo = briefs.filter(function (b) { return b.demo; }).length;
+    const link = location.origin + location.pathname;
+    screen(
+      '<div class="block" style="padding-top:12px">' +
+        '<p class="eyebrow">Owner view</p>' +
+        '<h1 class="display" style="font-size:26px;margin-top:4px">What the salon gets</h1>' +
+        '<p class="lede">A customer fills in a brief before the chair. You get the answers in their words, the cut they picked, and the exact lines to say. No sign-in, nothing to install.</p>' +
+      '</div>' +
+      '<div class="card"><div class="pad">' +
+        '<p class="eyebrow">On this phone right now</p>' +
+        '<div class="answer-grid" style="margin-top:12px">' +
+          '<div><div class="k">Briefs</div><div class="v">' + briefs.length + '</div></div>' +
+          '<div><div class="k">Customers</div><div class="v">' + customers.length + '</div></div>' +
+          '<div><div class="k">Came back</div><div class="v">' + returned + '</div></div>' +
+          '<div><div class="k">With a photo</div><div class="v">' + withPhoto + '</div></div>' +
+        '</div>' +
+        (demo ? '<p class="small" style="margin-top:12px">' + demo + ' of these are the sample briefs that come with the demo. Sample photos are marked in the list.</p>' : '') +
+      '</div></div>' +
+      '<div class="card" style="margin-top:14px"><div class="pad">' +
+        '<p class="eyebrow">The counter code</p>' +
+        '<p class="small" style="margin-top:8px">Print this and put it at the counter. A customer scans it, fills in a brief, and shows you the code on their screen.</p>' +
+        '<div class="qrwrap">' + qrSVG(link, 'Counter code') + '</div>' +
+        '<p class="tiny" style="margin-top:10px">' + esc(link.replace(/^https?:\/\//, '')) + '</p>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:14px"><div class="pad">' +
+        '<p class="eyebrow">What you cannot see</p>' +
+        '<p class="small" style="margin-top:8px">Every brief lives in the browser that made it, on the customer\'s phone. There is no server, so this screen counts only the briefs that were opened on this phone - yours, the chair\'s, or the ones customers sent you a link for. A brief that stays on someone else\'s phone will never appear here, and clearing this browser\'s data clears this list.</p>' +
+      '</div></div>' +
+      '<div class="footer-actions">' +
+        '<button class="btn accent" data-act="nav" data-to="/barber">Open today\'s chair</button>' +
+      '</div>' +
+      '<div class="footer-note">Nothing here is sent anywhere on its own.</div>',
+      { title: 'Owner view', back: false }
+    );
+  }
+
   function viewPortfolio() {
     const items = store.briefs.filter(function (b) { return b.before && b.after; })
       .sort(function (a, b) { return b.createdAt - a.createdAt; });
@@ -1438,6 +1484,7 @@
       if (parts[1] === 'capture') return viewCapture(parts[2]);
       return viewBarber();
     }
+    if (parts[0] === 'owner') return viewOwner();
     if (parts[0] === 'portfolio') return viewPortfolio();
     if (parts[0] === 'result') return viewResult(parts[1]);
     if (parts[0] === 'b') return viewShared(parts[1]);
