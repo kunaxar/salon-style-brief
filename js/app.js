@@ -703,8 +703,20 @@
           const lede = document.querySelector('.lede');
           if (lede && st === 'done') lede.textContent = 'The shape of the cut, drawn on your photo. Style off shows your photo as it is.';
           if (!statusEl) return;
+          /* Does this cut need more hair than they have? Then the drawing can only show its
+             shape, and the screen has to say the length is not there yet. */
+          const rank = { buzz: 0, short: 1, medium: 2, long: 3 };
+          const picked = window.SB_DATA.style(chosen);
+          const mine = draft.answers.len;
+          let adds = false;
+          if (picked && picked.len && picked.len.length && mine && rank[mine] != null) {
+            const need = Math.min.apply(null, picked.len.map(function (x) { return rank[x] == null ? 9 : rank[x]; }));
+            adds = need > rank[mine];
+          }
           statusEl.textContent = st === 'done'
-            ? 'The cut is drawn as an outline on your photo. It shows the shape, not the colour.'
+            ? (adds
+              ? 'This cut needs more hair than you have now. The line shows its shape; the length has to grow in first.'
+              : 'The cut is drawn as an outline on your photo. It shows the shape, not the colour.')
             : (st === 'NO_HAIR'
               ? 'We could not pick out your hair in this photo. Try one with your hair clearly lit.'
               : 'The style could not be applied to this photo. You can still show it to your barber.');
