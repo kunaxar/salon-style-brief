@@ -411,7 +411,10 @@
         '<h2 class="display">' + (fail ? 'We could not read that photo' : (r ? 'What your photo shows' : 'Reading your photo')) + '</h2>' +
         '<p class="lede">' + (fail
           ? 'Your face was not clear enough to read. Take another with your whole head in frame, or answer the three questions yourself.'
-          : (r ? 'Length comes from the photo. Face shape and hair are close calls on a phone photo, so pick those.' : 'Finding your face and your hair. This takes a few seconds.')) + '</p>' +
+          : (r ? (draft.answers.len
+              ? 'Length comes from the photo. Face shape and hair are close calls on a phone photo, so pick those.'
+              : 'The photo could not settle the length, so pick it below. Face shape and hair are picks too, with the photo\'s guess listed first.')
+            : 'Finding your face and your hair. This takes a few seconds.')) + '</p>' +
         (draft.readShot ? '<div class="readshot"><img src="' + draft.readShot + '" alt="">' + (r || fail ? '' : '<span class="readspin"></span>') + '</div>' : '') +
         (r ? '<div class="readlist">' + rows.map(function (x) {
           const cur = draft.answers[x.key];
