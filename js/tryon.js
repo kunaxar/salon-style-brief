@@ -157,7 +157,7 @@
         state.appliedKey = key;
         state.applying = false;
         draw();
-        if (opts.onApplied) opts.onApplied('done');
+        if (opts.onApplied) opts.onApplied('done', (r && r.mode) || 'shape');
       }).catch(function (e) {
         state.applied = null;
         state.applying = false;
