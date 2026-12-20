@@ -1210,6 +1210,9 @@
     const b = briefById(id);
     if (!b) return go('/barber');
     const seen = b.status !== 'new';
+    const mine = store.briefs.filter(function (x) { return x.customerId && x.customerId === b.customerId; });
+    const prev = mine.filter(function (x) { return x.id !== b.id && x.createdAt < b.createdAt; })
+      .sort(function (x, y) { return y.createdAt - x.createdAt; })[0];
     screen(
       '<div class="block" style="padding-top:12px">' +
         '<div class="between">' +
@@ -1218,6 +1221,8 @@
           (b.demo ? '<span class="pill demo">Demo</span>' : (seen ? '' : '<span class="pill new">New</span>')) +
         '</div>' +
         '<div class="chips">' + answerChips(b) + '</div>' +
+        (prev ? '<p class="small" style="margin-top:10px">' + (mine.length > 1 ? 'Visit ' + mine.length + ' · last time, ' + SH.dateLabel(prev.createdAt) + ': ' : 'Last time, ' + SH.dateLabel(prev.createdAt) + ': ') +
+          D.style(prev.dirs[0]).name + (prev.answers && prev.answers.len ? ' · ' + labelOf(D.LENGTHS, prev.answers.len) : '') + '. Same again, or something different?</p>' : '') +
       '</div>' +
       '<div class="card"><div class="pad">' +
         '<p class="eyebrow">What they said</p>' +
