@@ -285,3 +285,6 @@ textarea.field{resize:none;min-height:84px;line-height:1.4}
 .chip.sugg{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 .chip.sugg.sel{border-color:var(--ink);color:#fff;background:var(--ink)}
 .readnote{grid-column:1 / -1;margin:6px 0 0;line-height:1.35}
+
+/* QR shown on the brief screen */
+.qrwrap { width: 190px; max-width: 62%; margin: 12px auto 2px; padding: 10px; background: #fff; border-radius: 12px; border: 1px solid rgba(23,20,15,.12); }
