@@ -629,6 +629,26 @@
     );
   }
 
+  /* One honest sentence about length: what he has against what the style needs.
+     The style's own list of lengths it suits is the source; no invented numbers. */
+  function lengthLine(styleId) {
+    const have = draft && draft.answers ? draft.answers.len : null;
+    const st = D.style(styleId);
+    if (!have || !st || !st.len || !st.len.length) return '';
+    const order = D.LENGTHS.map(function (l) { return l.id; });
+    const rank = function (id) { return order.indexOf(id); };
+    const haveLabel = labelOf(D.LENGTHS, have);
+    const need = st.len.slice().sort(function (a, b) { return rank(a) - rank(b); })[0];
+    const needLabel = labelOf(D.LENGTHS, need);
+    const gap = rank(need) - rank(have);
+    if (gap === 0) return 'You have ' + haveLabel + '. This cut needs ' + needLabel + ', so nothing has to grow in.';
+    if (gap > 0) {
+      const wait = gap === 1 ? 'about four to six weeks of growth first' : 'a few months of growth first';
+      return 'You have ' + haveLabel + '. This cut needs ' + needLabel + ', so it needs ' + wait + '.';
+    }
+    return 'You have ' + haveLabel + '. This cut needs ' + needLabel + ', so some length comes off.';
+  }
+
   function viewCompare(styles, chosen) {
     const st = D.style(chosen) || {};
     screen(
@@ -643,6 +663,7 @@
             '<img src="' + st.img + '" alt="" style="width:100%;aspect-ratio:4/5;object-fit:cover;display:block">' +
             '<div class="lbl">' + (st.name || 'The style') + '</div></div>' +
         '</div>' +
+        (lengthLine(chosen) ? '<p style="margin-top:12px;font-size:15px;line-height:1.5">' + lengthLine(chosen) + '</p>' : '') +
         '<p class="tiny center" style="margin-top:8px;opacity:.8">The cut itself is in the style photos, and your barber has the final say.</p>' +
         '<p class="tiny center" style="margin-top:2px;opacity:.8">This is the front only. One photo cannot show the sides or the back, so your barber shapes those.</p>' +
         '<div class="stylerow">' + styles.map(function (s) {
