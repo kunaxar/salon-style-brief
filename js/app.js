@@ -70,7 +70,10 @@
     let n = 0;
     if (s.faces && s.faces.indexOf(a.face) > -1) n += 3;
     if (s.hair && s.hair.indexOf(a.hair) > -1) n += 2;
-    if (s.len && s.len.indexOf(a.len) > -1) n += 2; else n -= 3;
+    if (s.blen) { if (s.blen.indexOf(a.blen) > -1) n += 3; else n -= 2; }
+    if (s.grow && a.grow && s.grow.indexOf(a.grow) > -1) n += 2;
+    if (s.line && a.line && s.line.indexOf(a.line) > -1) n += 2;
+    if (s.len && s.len.indexOf(a.len) > -1) n += 2; else if (s.len && a.len) n -= 3;
     if (s.time && s.time.indexOf(a.time) > -1) n += 2;
     (a.dislikes || []).forEach(function (d) {
       if (s.tags && s.tags[d]) n -= s.tags[d];
@@ -82,6 +85,7 @@
      styling time are hard filters, not points: a Short head must never be handed Long
      layers. If that leaves fewer than three, the brief says so instead of padding. */
   function fitsHair(s, a) {
+    if (a.blen && s.blen && s.blen.indexOf(a.blen) === -1) return false;
     if (a.len && s.len && s.len.indexOf(a.len) === -1) return false;
     if (a.time && s.time && s.time.indexOf(a.time) === -1) return false;
     return true;
@@ -483,8 +487,10 @@
     if (!draft) return go('/');
     screen(
       '<div class="block">' +
-        '<h2 class="display">One photo, three answers</h2>' +
-        '<p class="lede">Take a photo of your head and shoulders, facing the light. We read your hair length, how it sits, and your face shape, so you skip three questions.</p>' +
+        '<h2 class="display">' + (draft.service === 'beard' ? 'One photo, then the beard' : 'One photo, three answers') + '</h2>' +
+        '<p class="lede">' + (draft.service === 'beard'
+          ? 'Take a photo of your head and shoulders, facing the light. It goes into your brief so the barber sees the beard he is working with.'
+          : 'Take a photo of your head and shoulders, facing the light. We read your hair length, how it sits, and your face shape, so you skip three questions.') + '</p>' +
         '<p class="tiny" style="margin-top:8px">Stand near a window so the light is on your face, and keep your whole head in the frame.</p>' +
         '<div class="opts two" style="margin-top:16px">' +
           '<button class="opt" data-act="read-photo" data-mode="camera"><div class="art" style="min-height:64px">' + CAM_ART + '</div>' +
@@ -618,14 +624,17 @@
   }
 
   function qTitle(i) {
-    if (draft && draft.read) return 'Question ' + (i >= 4 ? 2 : 1) + ' of 2';
-    return 'Question ' + (i + 1) + ' of 5';
+    const QS = (D.questionsFor ? D.questionsFor(draft && draft.service) : D.QUESTIONS);
+    if (draft && draft.read) return 'Question ' + (i >= QS.length ? 2 : 1) + ' of 2';
+    const n = QS.length + 1;
+    return 'Question ' + Math.min(i + 1, n) + ' of ' + n;
   }
 
   function viewQuestion(i) {
     if (!draft) return go('/');
-    if (i < D.QUESTIONS.length) {
-      const q = D.QUESTIONS[i];
+    const QS = (D.questionsFor ? D.questionsFor(draft.service) : D.QUESTIONS);
+    if (i < QS.length) {
+      const q = QS[i];
       const cols = q.cols === 3 ? 'three' : 'two';
       const cur = draft.answers[q.key];
       screen(
@@ -636,14 +645,14 @@
             q.options.map(function (o) {
               return '<button class="opt ' + (cur === o.id ? 'sel' : '') + '" data-act="answer" data-key="' + q.key + '" data-id="' + o.id + '">' +
                 '<span class="tick"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5l2.5 2.5L10 3.5"/></svg></span>' +
-                '<div class="art">' + o.art + '</div>' +
+                (o.art ? '<div class="art">' + o.art + '</div>' : '') +
                 '<div class="lbl">' + o.label + '</div>' +
                 (o.sub ? '<div class="sub">' + o.sub + '</div>' : '') +
                 '</button>';
             }).join('') +
           '</div>' +
         '</div>',
-        { title: qTitle(i), step: draft.read ? 1 : i, steps: draft.read ? 3 : 5 }
+        { title: qTitle(i), step: draft.read ? 1 : i, steps: draft.read ? 3 : (QS.length + 1) }
       );
     } else {
       const sel = draft.answers.dislikes || [];
@@ -667,7 +676,7 @@
         '</div>' +
         '<div class="grow"></div>' +
         '<div class="footer-actions"><button class="btn" data-act="nav" data-to="/note">Continue</button></div>',
-        { title: qTitle(4), step: draft.read ? 2 : 4, steps: draft.read ? 3 : 5 }
+        { title: qTitle(4), step: draft.read ? 2 : 4, steps: draft.read ? 3 : (D.questionsFor ? D.questionsFor(draft.service).length + 1 : 5) }
       );
     }
   }
@@ -1435,7 +1444,7 @@
       const key = el.getAttribute('data-key');
       draft.answers[key] = id;
       saveDraft();
-      const idx = D.QUESTIONS.map(function (q) { return q.key; }).indexOf(key);
+      const idx = (D.questionsFor ? D.questionsFor(draft.service) : D.QUESTIONS).map(function (q) { return q.key; }).indexOf(key);
       setTimeout(function () { go('/q/' + (idx + 1)); }, 140);
       return;
     }
