@@ -4,6 +4,7 @@
   const SAY = {
     crop: 'Side aur back pe number one, soft blend, koi hard line nahi. Upar chaar centimetre chhodo, choppy cut karo taaki aage girre. Front square karo par bahut chhota mat karo.',
     fade: 'Mid fade, neeche skin, kaan se do ungli upar tak blend. Upar paanch centimetre texture ke saath. Point cut karo, thinning mat karo.',
+    wavysweep: 'Side short rakho, soft taper, hard line nahi. Upar paanch centimetre chhodo taaki apne aap peeche chala jaaye. Scissors se cut karo, thinning mat karo, wave ko weight chahiye.',
     sidepart: 'Upar scissors se cut, left side pe parting. Side clipper se taper par itna chhodo ki comb ho sake. Edges line karo, parting machine se mat banao.',
     quiff: 'Side short with taper. Front pe chhe saat centimetre, crown ki taraf chhota taaki upar uthhe. Finish se pehle blow dry upar aur peeche.',
     curlytop: 'Side pe low fade. Upar se length mat lo, dry scissors se shape do taaki curls gol baithen. Front thoda lamba chhodo.',
