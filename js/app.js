@@ -70,6 +70,9 @@
     let n = 0;
     if (s.faces && s.faces.indexOf(a.face) > -1) n += 3;
     if (s.hair && s.hair.indexOf(a.hair) > -1) n += 2;
+    if (s.cgrey && a.cgrey && s.cgrey.indexOf(a.cgrey) > -1) n += 3;
+    if (s.chist && a.chist && s.chist.indexOf(a.chist) > -1) n += 1;
+    if (s.ctarget && a.ctarget && s.ctarget.indexOf(a.ctarget) > -1) n += 2;
     if (s.blen) { if (s.blen.indexOf(a.blen) > -1) n += 3; else n -= 2; }
     if (s.grow && a.grow && s.grow.indexOf(a.grow) > -1) n += 2;
     if (s.line && a.line && s.line.indexOf(a.line) > -1) n += 2;
@@ -85,6 +88,8 @@
      styling time are hard filters, not points: a Short head must never be handed Long
      layers. If that leaves fewer than three, the brief says so instead of padding. */
   function fitsHair(s, a) {
+    if (a.ctarget && s.ctarget && s.ctarget.indexOf(a.ctarget) === -1) return false;
+    if (a.cgrey && s.cgrey && a.cgrey === 'none' && s.cgrey.indexOf('none') === -1) return false;
     if (a.hair && s.hair && s.hair.indexOf(a.hair) === -1) return false;
     if (a.blen && s.blen && s.blen.indexOf(a.blen) === -1) return false;
     if (a.len && s.len && s.len.indexOf(a.len) === -1) return false;
@@ -488,10 +493,13 @@
     if (!draft) return go('/');
     screen(
       '<div class="block">' +
-        '<h2 class="display">' + (draft.service === 'beard' ? 'One photo, then the beard' : 'One photo, three answers') + '</h2>' +
+        '<h2 class="display">' + (draft.service === 'beard' ? 'One photo, then the beard'
+          : (draft.service === 'colour' ? 'One photo, then the colour' : 'One photo, three answers')) + '</h2>' +
         '<p class="lede">' + (draft.service === 'beard'
           ? 'Take a photo of your head and shoulders, facing the light. It goes into your brief so the barber sees the beard he is working with.'
-          : 'Take a photo of your head and shoulders, facing the light. We read your hair length, how it sits, and your face shape, so you skip three questions.') + '</p>' +
+          : (draft.service === 'colour'
+            ? 'Take a photo of your head and shoulders, facing the light. It goes into your brief so the barber sees the hair he is colouring.'
+            : 'Take a photo of your head and shoulders, facing the light. We read your hair length, how it sits, and your face shape, so you skip three questions.')) + '</p>' +
         '<p class="tiny" style="margin-top:8px">Stand near a window so the light is on your face, and keep your whole head in the frame.</p>' +
         '<div class="opts two" style="margin-top:16px">' +
           '<button class="opt" data-act="read-photo" data-mode="camera"><div class="art" style="min-height:64px">' + CAM_ART + '</div>' +
@@ -758,6 +766,17 @@
     return 'You have ' + haveLabel + '. This cut needs ' + needLabel + ', so some length comes off.';
   }
 
+  /* When the library cannot do what the customer asked for in one visit, say it rather
+     than dressing up the nearest thing as the answer. */
+  function unmetTarget(styleId) {
+    const a = draft && draft.answers;
+    const st = D.style(styleId);
+    if (!a || !a.ctarget || !st || !st.ctarget) return '';
+    if (st.ctarget.indexOf(a.ctarget) > -1) return '';
+    const want = (D.COLOUR_TARGET || []).filter(function (t) { return t.id === a.ctarget; })[0];
+    return 'No colour in the library does exactly "' + (want ? want.label.toLowerCase() : 'that') + '" for your hair. This is the closest direction, and the barber will tell you what is possible in one visit.';
+  }
+
   function viewCompare(styles, chosen) {
     const st = D.style(chosen) || {};
     screen(
@@ -773,6 +792,8 @@
             '<div class="lbl">' + (st.name || 'The style') + '</div></div>' +
         '</div>' +
         (lengthLine(chosen) ? '<p style="margin-top:12px;font-size:15px;line-height:1.5">' + lengthLine(chosen) + '</p>' : '') +
+        (unmetTarget(chosen) ? '<p style="margin-top:12px;font-size:15px;line-height:1.5">' + unmetTarget(chosen) + '</p>' : '') +
+        (draft.service === 'colour' ? '<p style="margin-top:12px;font-size:15px;line-height:1.5">Colour is decided in the chair. This is the shade direction and the words to say; nobody can tell you how a colour will land on your own hair until it is mixed.</p>' : '') +
         '<p class="tiny center" style="margin-top:8px;opacity:.8">The cut itself is in the style photos, and your barber has the final say.</p>' +
         '<p class="tiny center" style="margin-top:2px;opacity:.8">This is the front only. One photo cannot show the sides or the back, so your barber shapes those.</p>' +
         '<div class="stylerow" style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;overflow:visible">' + styles.map(function (s) {
