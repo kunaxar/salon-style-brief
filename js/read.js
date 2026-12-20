@@ -408,6 +408,48 @@
     return c.toDataURL('image/jpeg', 0.78);
   }
 
+
+  /* Beard read: how much of the lower face is covered by hair darker than the cheek skin.
+     Deliberately conservative - it orders the beard-length choices, it never fills them in. */
+  function beardOf(pc, size, f) {
+    const g = pc.getContext('2d');
+    const luma = function (d, i) { return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; };
+    const patch = function (x0, y0, x1, y1) {
+      const w = Math.max(1, Math.round(x1 - x0)), h = Math.max(1, Math.round(y1 - y0));
+      const d = g.getImageData(Math.round(x0), Math.round(y0), w, h).data;
+      let sum = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) { sum += luma(d, i); n++; }
+      return n ? sum / n : 0;
+    };
+    const cx = (f.left + f.right) / 2, hw = f.headW;
+    /* cheek skin, taken above the beard line and beside the nose */
+    const cheek = (patch(cx - hw * 0.30, f.chinY - f.faceH * 0.46, cx - hw * 0.16, f.chinY - f.faceH * 0.34) +
+                   patch(cx + hw * 0.16, f.chinY - f.faceH * 0.46, cx + hw * 0.30, f.chinY - f.faceH * 0.34)) / 2;
+    if (!cheek || cheek < 25) return { ok: false, reason: 'TOO_DARK' };
+    const x0 = cx - hw * 0.30, x1 = cx + hw * 0.30;
+    const y0 = f.chinY - f.faceH * 0.34, y1 = f.chinY - f.faceH * 0.04;
+    const w = Math.max(1, Math.round(x1 - x0)), h = Math.max(1, Math.round(y1 - y0));
+    const d = g.getImageData(Math.round(x0), Math.round(y0), w, h).data;
+    let dark = 0, n = 0, darkSum = 0, skinSum = 0, skinN = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const L = luma(d, i);
+      n++;
+      if (L < cheek * 0.62) { dark++; darkSum += L; } else { skinSum += L; skinN++; }
+    }
+    const share = n ? dark / n : 0;
+    const darkMean = dark ? darkSum / dark : 0;
+    const skinMean = skinN ? skinSum / skinN : cheek;
+    /* confidence: the two populations have to be clearly apart, and the patch has to be big enough */
+    const sep = cheek > 0 ? (cheek - darkMean) / cheek : 0;
+    const conf = Math.max(0, Math.min(1, (sep - 0.30) / 0.35)) * Math.min(1, n / 800);
+    let level = 'clean';
+    if (share >= 0.62) level = 'full';
+    else if (share >= 0.34) level = 'short';
+    else if (share >= 0.12) level = 'stubble';
+    return { ok: true, share: Math.round(share * 1000) / 1000, level: level,
+             confidence: Math.round(conf * 1000) / 1000, skin: Math.round(cheek), dark: Math.round(darkMean) };
+  }
+
   async function analyze(src, opts) {
     opts = opts || {};
     const size = opts.size || 760;
@@ -459,6 +501,8 @@
     const tex = hair.ok ? textureOf(pc, size, f, hair.crown) : null;
     const type = hairType(tex, hair);
     const length = lengthOf(hair);
+    let beard = { ok: false, reason: 'NO_PATCH' };
+    try { beard = beardOf(pc, size, f); } catch (e) { beard = { ok: false, reason: 'ERR' }; }
 
     return {
       ok: true,
@@ -468,6 +512,7 @@
       len: length.len,
       lenConfidence: length.confidence,
       lenReason: length.reason || null,
+      beard: beard,
       hair: type ? type.type : null,
       hairConfidence: type ? type.confidence : 0,
       hairRunnerUp: type && type.runnerUp ? type.runnerUp : null,
