@@ -656,13 +656,15 @@
       );
     } else {
       const sel = draft.answers.dislikes || [];
-      const sugg = suggestDislikes(draft.read, draft.service);
+      const LIST = (D.dislikesFor ? D.dislikesFor(draft.service) : D.DISLIKES);
+      const sugg = draft.service === 'haircut' ? suggestDislikes(draft.read, draft.service) : [];
       const ordered = sugg.map(function (id) {
-        return D.DISLIKES.filter(function (d) { return d.id === id; })[0];
-      }).filter(Boolean).concat(D.DISLIKES.filter(function (d) { return sugg.indexOf(d.id) < 0; }));
+        return LIST.filter(function (d) { return d.id === id; })[0];
+      }).filter(Boolean).concat(LIST.filter(function (d) { return sugg.indexOf(d.id) < 0; }));
       screen(
         '<div class="block">' +
-          '<h2 class="display">What did you not like about your last cut?</h2>' +
+          '<h2 class="display">' + (draft.service === 'beard' ? 'What did you not like about your last beard trim?'
+            : (draft.service === 'colour' ? 'What did you not like about the last colour?' : 'What did you not like about your last cut?')) + '</h2>' +
           '<p class="lede">' + (sugg.length
             ? 'The first ones are picked from your photo. Add anything else that applies.'
             : 'Pick as many as apply. This is the part barbers usually never hear.') + '</p>' +
