@@ -521,24 +521,31 @@
   function viewRead() {
     if (!draft) return go('/');
     const r = draft.read;
-    const rows = [
-      { key: 'len', label: 'Length', list: D.LENGTHS, from: 'pick', note: (r && r.lenReason === 'mixed'
-        ? 'The photo gives a mixed read on the length. Pick the closest.'
-        : 'The hair was hard to see in this photo. Pick the closest.') },
-      { key: 'hair', label: 'Hair', list: D.HAIR_TYPES, from: 'pick', note: 'One photo cannot tell this for sure. Pick the closest.' },
-      { key: 'face', label: 'Face shape', list: D.FACES, from: 'pick', note: 'One photo cannot tell this for sure. Pick the closest.' }
-    ];
+    const bRead = (r && r.beard && r.beard.ok) ? r.beard : null;
+    const rows = draft.service === 'beard'
+      ? [{ key: 'blen', label: 'Beard length', list: D.BEARD_LENGTHS, from: 'pick',
+           note: bRead ? 'The photo suggests ' + ((D.BEARD_LENGTHS.filter(function (o) { return o.id === bRead.level; })[0] || {}).label || 'nothing') + '. It is a guess from one photo, so pick what is true.'
+                       : 'One photo cannot settle this. Pick the closest.' }]
+      : [
+        { key: 'len', label: 'Length', list: D.LENGTHS, from: 'pick', note: (r && r.lenReason === 'mixed'
+          ? 'The photo gives a mixed read on the length. Pick the closest.'
+          : 'The hair was hard to see in this photo. Pick the closest.') },
+        { key: 'hair', label: 'Hair', list: D.HAIR_TYPES, from: 'pick', note: 'One photo cannot tell this for sure. Pick the closest.' },
+        { key: 'face', label: 'Face shape', list: D.FACES, from: 'pick', note: 'One photo cannot tell this for sure. Pick the closest.' }
+      ];
     const missing = rows.filter(function (x) { return !draft.answers[x.key]; }).length;
     const fail = draft.readFail;
     screen(
       '<div class="block">' +
         '<h2 class="display">' + (fail ? 'We could not read that photo' : (r ? 'What your photo shows' : 'Reading your photo')) + '</h2>' +
-        '<p class="lede">' + (fail
+        '<p class="lede">' + (draft.service === 'beard' && r
+          ? 'This is what the photo suggests for your beard. Pick what is true; the brief uses your answer, not the guess.'
+          : (fail
           ? 'Your face was not clear enough to read. Take another with your whole head in frame, or answer the three questions yourself.'
           : (r ? (draft.answers.len
               ? 'Length comes from the photo. Face shape and hair are close calls on a phone photo, so pick those.'
               : 'The photo could not settle the length, so pick it below. Face shape and hair are picks too, with the photo\'s guess listed first.')
-            : 'Finding your face and your hair. This takes a few seconds.')) + '</p>' +
+            : 'Finding your face and your hair. This takes a few seconds.'))) + '</p>' +
         (draft.readShot ? '<div class="readshot"><img src="' + draft.readShot + '" alt="">' + (r || fail ? '' : '<span class="readspin"></span>') + '</div>' : '') +
         (r ? '<div class="readlist">' + rows.map(function (x) {
           const cur = draft.answers[x.key];
@@ -570,7 +577,9 @@
 
   /* the photo's own guess only reorders the choices: it never picks one for the customer */
   function orderByGuess(row) {
-    const guess = draft && draft.read ? draft.read[row.key] : null;
+    const guess = draft && draft.read
+      ? (row.key === 'blen' ? (draft.read.beard && draft.read.beard.ok && draft.read.beard.confidence >= 0.5 ? draft.read.beard.level : null) : draft.read[row.key])
+      : null;
     if (!guess) return row.list;
     const hit = row.list.filter(function (o) { return o.id === guess; });
     const rest = row.list.filter(function (o) { return o.id !== guess; });
@@ -1446,6 +1455,11 @@
       return;
     }
     if (act === 'read-confirm') {
+      if (draft.service === 'beard') {
+        if (!draft.answers.blen) { draft.readEdit = 'blen'; render(); toast('Pick your beard length'); return; }
+        go('/q/1');
+        return;
+      }
       if (!draft.answers.hair) {
         draft.readEdit = 'hair';
         render();
