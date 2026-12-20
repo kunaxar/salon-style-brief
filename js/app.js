@@ -644,14 +644,20 @@
     const QS = (D.questionsFor ? D.questionsFor(draft.service) : D.QUESTIONS);
     if (i < QS.length) {
       const q = QS[i];
+      /* the photo may put the beard-length guess first; it never picks the answer */
+      const bRead = (draft.read && draft.read.beard && draft.read.beard.ok && draft.read.beard.confidence >= 0.5) ? draft.read.beard : null;
+      const opts = (q.key === 'blen' && bRead)
+        ? q.options.slice().sort(function (x, y) { return (y.id === bRead.level ? 1 : 0) - (x.id === bRead.level ? 1 : 0); })
+        : q.options;
       const cols = q.cols === 3 ? 'three' : 'two';
       const cur = draft.answers[q.key];
       screen(
         '<div class="block">' +
           '<h2 class="display">' + q.title + '</h2>' +
           '<p class="lede">' + q.sub + '</p>' +
+          (q.key === 'blen' && bRead ? '<p class="tiny" style="margin-top:6px;opacity:.8">The photo suggests ' + (D.BEARD_LENGTHS.filter(function (o) { return o.id === bRead.level; })[0] || {}).label + '. It is a guess from one photo, so pick what is true.</p>' : '') +
           '<div class="opts ' + cols + '">' +
-            q.options.map(function (o) {
+            opts.map(function (o) {
               return '<button class="opt ' + (cur === o.id ? 'sel' : '') + '" data-act="answer" data-key="' + q.key + '" data-id="' + o.id + '">' +
                 '<span class="tick"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5l2.5 2.5L10 3.5"/></svg></span>' +
                 (o.art ? '<div class="art">' + o.art + '</div>' : '') +
