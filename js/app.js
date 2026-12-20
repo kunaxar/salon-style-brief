@@ -336,7 +336,7 @@
     return '<div class="topbar">' +
       (o.back === false ? '<div class="spacer"></div>' : '<button class="back" data-act="back" aria-label="Back"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg></button>') +
       '<div class="title">' + esc(o.title === undefined ? D.SALON.name : o.title) + '</div>' +
-      '<button class="linkbtn" style="font-size:12px;opacity:.75;padding:0 8px" data-act="lang">' + (window.SB_LANG && window.SB_LANG.lang === 'hi' ? 'EN' : 'हिं') + '</button>' +
+      (o.title ? '<button class="linkbtn" style="font-size:12px;opacity:.75;padding:0 8px" data-act="lang">' + (window.SB_LANG && window.SB_LANG.lang === 'hi' ? 'EN' : 'हिं') + '</button>' : '') +
       (dots || '<div class="spacer"></div>') +
       '</div>';
   }
@@ -348,6 +348,42 @@
   }
 
   /* ---------------- views ---------------- */
+  /* A review list of every screen, reachable only by typing #/all.
+     Deliberately not linked from anywhere a customer or a barber can see. */
+  function viewAll() {
+    const rows = [
+      ['/', 'Welcome'],
+      ['/service', 'Pick a service'],
+      ['/photo', 'Photo or gallery'],
+      ['/cam', 'Camera with live checks'],
+      ['/read', 'What the photo shows'],
+      ['/q/0', 'Question 1'],
+      ['/q/1', 'Question 2'],
+      ['/q/2', 'Question 3'],
+      ['/q/3', 'What you did not like'],
+      ['/note', 'Anything else'],
+      ['/photos', 'Reference photos'],
+      ['/tryon', 'Your photo beside the style'],
+      ['/making', 'Building the brief'],
+      ['/brief', 'The brief'],
+      ['/barber', 'Barber: today'],
+      ['/barber/customer/c1', 'Barber: one customer'],
+      ['/portfolio', 'Barber: portfolio'],
+      ['/b/demo', 'Shared brief link']
+    ];
+    screen(
+      '<div class="block">' +
+        '<h2 class="display">Every screen</h2>' +
+        '<p class="lede">For review only. Nothing in the product links here.</p>' +
+        '<div style="margin-top:14px">' + rows.map(function (r) {
+          return '<button class="opt" style="width:100%;text-align:left;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center" data-act="nav" data-to="' + r[0] + '">' +
+            '<span class="lbl" style="margin:0">' + r[1] + '</span><span class="sub" style="margin:0">' + r[0] + '</span></button>';
+        }).join('') + '</div>' +
+      '</div>',
+      { title: 'All screens' }
+    );
+  }
+
   function viewWelcome() {
     screen(
       '<div class="welcome">' +
@@ -367,6 +403,8 @@
       '<div class="footer-actions">' +
         '<button class="btn accent" data-act="nav" data-to="/service">Start my brief</button>' +
         '<div class="small center" style="margin-top:2px">About two minutes · no sign-in</div>' +
+        '<button class="linkbtn" style="font-size:13px;opacity:.8" data-act="lang">' +
+          (window.SB_LANG && window.SB_LANG.lang === 'hi' ? 'Read the say-lines in English' : 'Say-lines in Hinglish (हिंदी)') + '</button>' +
         '<button class="linkbtn" data-act="nav" data-to="/barber">I am the barber</button>' +
       '</div>',
       { back: false, title: '' }
@@ -1356,6 +1394,7 @@
     if (!parts.length) return viewWelcome();
     if (parts[0] === 'service') return viewService();
     if (parts[0] === 'photo') return viewPhoto();
+    if (parts[0] === 'all') return viewAll();
     if (parts[0] === 'cam') return viewCam();
     if (parts[0] === 'read') return viewRead();
     if (parts[0] === 'q') return viewQuestion(parseInt(parts[1] || '0', 10));
