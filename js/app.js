@@ -667,9 +667,9 @@
         '<p class="tiny center" style="margin-top:8px;opacity:.8">The cut itself is in the style photos, and your barber has the final say.</p>' +
         '<p class="tiny center" style="margin-top:2px;opacity:.8">This is the front only. One photo cannot show the sides or the back, so your barber shapes those.</p>' +
         '<div class="stylerow" style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;overflow:visible">' + styles.map(function (s) {
-          return '<button class="styleswatch ' + (s.id === chosen ? 'sel' : '') + '" style="width:auto;min-width:0" data-act="tryon-style" data-id="' + s.id + '">' +
-            '<span class="prev"><img src="' + s.img + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block"></span>' +
-            '<span class="nm">' + s.name + '</span></button>';
+          return '<button class="styleswatch ' + (s.id === chosen ? 'sel' : '') + '" style="width:auto;min-width:0;display:flex;flex-direction:column;align-items:stretch" data-act="tryon-style" data-id="' + s.id + '">' +
+            '<span class="prev"><img src="' + s.img + '" alt="" style="width:100%;aspect-ratio:1/1;height:auto;object-fit:cover;display:block"></span>' +
+            '<span class="nm" style="height:46px;overflow:hidden;display:block;text-align:center">' + s.name + '</span></button>';
         }).join('') + '</div>' +
       '</div>' +
       '<div class="grow"></div>' +
