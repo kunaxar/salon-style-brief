@@ -634,13 +634,13 @@
     screen(
       '<div class="block" style="padding-bottom:8px">' +
         '<h2 class="display">Your photo, the style</h2>' +
-        '<p class="lede">Side by side at the same size. Nothing is drawn over your face: a front photo cannot show how a cut would sit on you, so we do not pretend it can.</p>' +
+        '<p class="lede">Side by side, cropped to the same frame. Nothing is drawn over your face: a front photo cannot show how a cut would sit on you, so we do not pretend it can.</p>' +
         '<div class="opts two" style="margin-top:16px">' +
           '<div class="opt" style="padding:0;overflow:hidden">' +
-            '<img src="' + draft.selfie + '" alt="Your photo" style="width:100%;display:block">' +
+            '<img src="' + draft.selfie + '" alt="Your photo" style="width:100%;aspect-ratio:4/5;object-fit:cover;display:block">' +
             '<div class="lbl">You</div></div>' +
           '<div class="opt" style="padding:0;overflow:hidden">' +
-            '<img src="' + st.img + '" alt="" style="width:100%;display:block">' +
+            '<img src="' + st.img + '" alt="" style="width:100%;aspect-ratio:4/5;object-fit:cover;display:block">' +
             '<div class="lbl">' + (st.name || 'The style') + '</div></div>' +
         '</div>' +
         '<p class="tiny center" style="margin-top:8px;opacity:.8">The cut itself is in the style photos, and your barber has the final say.</p>' +
