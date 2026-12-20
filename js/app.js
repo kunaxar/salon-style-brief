@@ -221,16 +221,17 @@
 
   /* ---------------- shared links ---------------- */
   function encodeBrief(b) {
-    const c = b.customerId ? customerById(b.customerId) : null;
-    const compact = { v: 1, s: b.service, a: b.answers, d: b.dirs };
+    /* The link carries only what the barber needs for the cut. Notes, the customer
+       record and its number stay out of it. A name goes in only if the customer
+       typed one for the link themselves. */
+    const compact = {
+      v: 1, s: b.service, d: b.dirs,
+      a: [b.answers.len, b.answers.hair, b.answers.face, b.answers.time, b.answers.dislikes || []]
+    };
     if (b.refs && b.refs.length) compact.r = b.refs;
     if (b.createdAt) compact.t = b.createdAt;
-    if (b.answers.note) compact.n = b.answers.note;
-    if (b.customerId) {
-      compact.c = b.customerId;
-      if (c && c.name) compact.nm = c.name;
-      if (c && c.no) compact.no = c.no;
-    }
+    const nm = (b.shareName || '').trim();
+    if (nm) compact.nm = nm.slice(0, 30);
     const json = JSON.stringify(compact);
     return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
@@ -240,9 +241,13 @@
       const json = decodeURIComponent(escape(atob(b64)));
       const c = JSON.parse(json);
       if (!c || !c.s) return null;
+      const ans = Array.isArray(c.a)
+        ? { len: c.a[0], hair: c.a[1], face: c.a[2], time: c.a[3], dislikes: c.a[4] || [], note: '' }
+        : { len: c.a.len, hair: c.a.hair, face: c.a.face, time: c.a.time, dislikes: c.a.dislikes || [], note: '' };
       return makeBrief({
         service: c.s,
-        answers: { len: c.a[0], hair: c.a[1], face: c.a[2], time: c.a[3], dislikes: c.a[4] || [], note: c.n || '' },
+        answers: ans,
+        shareName: c.nm || '',
         dirs: c.d, refs: c.r || [], createdAt: c.t || Date.now(), code: code, demo: false,
         customerId: c.c || null
       });
@@ -1102,12 +1107,22 @@
         '<p class="tiny" style="margin-top:10px">Preview is approximate. The final result depends on your hair texture and length.</p>' +
       '</div></div>' : '') +
       '<div class="card" style="margin-top:14px"><div class="pad">' +
+        '<p class="eyebrow">What the link carries</p>' +
+        '<p class="small" style="margin-top:8px">Your answers and the three directions. ' +
+          ((b.shareName || '').trim() ? 'Your name is in it because you typed it below.' : 'Your name and your notes are not in it.') +
+          ' Anyone with the link can open the brief - it is not locked.</p>' +
+        '<input class="nameinput" data-act="share-name" data-id="' + b.id + '" value="' + esc(b.shareName || '') +
+          '" placeholder="Put my name on it (optional)" autocomplete="off" maxlength="30" style="margin-top:12px">' +
+        '<p class="tiny" style="margin-top:8px">Leave this empty and the barber sees the brief without your name.</p>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:14px"><div class="pad">' +
         '<p class="eyebrow">Scan at the chair</p>' +
         '<p class="small" style="margin-top:8px">Your barber can point his phone at this and the brief opens on his screen. No app, no sign-in.</p>' +
         '<div class="qrwrap">' + qrSVG(briefLink(b), 'Brief link') + '</div>' +
       '</div></div>' +
       '<div class="footer-actions">' +
         '<button class="btn accent" data-act="share-brief" data-id="' + b.id + '">Send to my barber on WhatsApp</button>' +
+        '<div class="small center" style="margin-top:2px">Sends the same link. Anyone who gets it can open the brief.</div>' +
         (b.shot || b.selfie ? '<button class="btn ghost" data-act="share-compare" data-id="' + b.id + '">Share the photo comparison</button>' : '') +
         '<div class="row" style="gap:10px">' +
           '<button class="btn ghost" data-act="save-image" data-id="' + b.id + '">Save as image</button>' +
@@ -1368,14 +1383,15 @@
         '<p class="lede">A customer fills in a brief before the chair. You get the answers in their words, the cut they picked, and the exact lines to say. No sign-in, nothing to install.</p>' +
       '</div>' +
       '<div class="card"><div class="pad">' +
-        '<p class="eyebrow">On this phone right now</p>' +
+        '<p class="eyebrow">Counts on this device</p>' +
         '<div class="answer-grid" style="margin-top:12px">' +
           '<div><div class="k">Briefs</div><div class="v">' + briefs.length + '</div></div>' +
           '<div><div class="k">Customers</div><div class="v">' + customers.length + '</div></div>' +
           '<div><div class="k">Came back</div><div class="v">' + returned + '</div></div>' +
           '<div><div class="k">With a photo</div><div class="v">' + withPhoto + '</div></div>' +
         '</div>' +
-        (demo ? '<p class="small" style="margin-top:12px">' + demo + ' of these are the sample briefs that come with the demo. Sample photos are marked in the list.</p>' : '') +
+        '<p class="small" style="margin-top:12px">These are counts for this browser on this device. They are not the salon\'s numbers, and no other phone reports into them.</p>' +
+        (demo ? '<p class="small" style="margin-top:6px">' + demo + ' of these are the sample briefs that come with the demo. Sample photos are marked in the list.</p>' : '') +
       '</div></div>' +
       '<div class="card" style="margin-top:14px"><div class="pad">' +
         '<p class="eyebrow">The counter code</p>' +
@@ -1498,6 +1514,18 @@
   }
 
   document.addEventListener('change', function (e) {
+    const sn = e.target.closest('[data-act="share-name"]');
+    if (sn) {
+      const bb = briefById(sn.getAttribute('data-id'));
+      if (bb) {
+        bb.shareName = (sn.value || '').trim().slice(0, 30);
+        bb.code = encodeBrief(bb);
+        save();
+        render();
+        toast(bb.shareName ? 'Your name will be in the link' : 'Your name is out of the link');
+      }
+      return;
+    }
     const el = e.target.closest('[data-act="name-customer"]');
     if (!el) return;
     const id = el.getAttribute('data-id');
