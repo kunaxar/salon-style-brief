@@ -88,6 +88,36 @@
     { key: 'time', title: 'How long will you spend on it each morning?', sub: 'Be honest. This decides how much styling the cut needs.', options: TIMES, cols: 2 }
   ];
 
+
+  const BEARD_LENGTHS = [
+    { id: 'clean', label: 'Clean shaven', sub: 'Or a day of stubble' },
+    { id: 'stubble', label: 'Stubble', sub: 'Under a week' },
+    { id: 'short', label: 'Short beard', sub: 'Trimmed close' },
+    { id: 'full', label: 'Full beard', sub: 'A few centimetres or more' }
+  ];
+
+  const BEARD_GROWTH = [
+    { id: 'patchy', label: 'Patchy', sub: 'Thin on the cheeks or chin' },
+    { id: 'even', label: 'Even', sub: 'Covers without gaps' },
+    { id: 'strong', label: 'Strong', sub: 'Dense and fast growing' }
+  ];
+
+  const BEARD_LINES = [
+    { id: 'cheekhigh', label: 'Cheek line high', sub: 'Sharper, higher on the cheek' },
+    { id: 'cheeknatural', label: 'Cheek line natural', sub: 'Follow how it grows' },
+    { id: 'necksharp', label: 'Neck line sharp', sub: 'Clean line under the jaw' }
+  ];
+
+  const BEARD_QUESTIONS = [
+    { key: 'blen', title: 'How much beard do you have now?', sub: 'Pick the closest one.', options: BEARD_LENGTHS, cols: 2 },
+    { key: 'grow', title: 'How does your beard grow?', sub: 'Patchy is common. It changes what is worth doing.', options: BEARD_GROWTH, cols: 2 },
+    { key: 'line', title: 'Where do you want the lines?', sub: 'The cheek and the neck decide how the beard reads.', options: BEARD_LINES, cols: 2 }
+  ];
+
+  function questionsFor(service) {
+    return service === 'beard' ? BEARD_QUESTIONS : QUESTIONS;
+  }
+
   /* ---- style library ---- */
   const STYLES = [
     {
@@ -148,6 +178,7 @@
     },
     {
       id: 'boxed', name: 'Short boxed beard', service: 'beard', img: 'img/boxed.jpg', overlay: 'boxed', family: 'beard-short',
+      blen: ['stubble', 'short'], grow: ['even', 'strong'], line: ['cheekhigh', 'necksharp'],
       faces: ['oval', 'long', 'heart'], hair: ['straight', 'wavy', 'curly', 'coily'], len: ['buzz', 'short', 'medium', 'long'], time: ['under2', '2to5'],
       why: 'A defined cheek line and a trimmed neck make the jaw look sharper without adding bulk.',
       say: 'Keep it at about eight millimetres, take the cheek line down to here, and fade the sideburns into the beard. Clean the neck under the jaw, not above it.',
@@ -155,6 +186,7 @@
     },
     {
       id: 'full', name: 'Full beard, soft fade', service: 'beard', img: 'img/full.jpg', overlay: 'full', family: 'beard-full',
+      blen: ['short', 'full'], grow: ['even', 'strong'], line: ['cheeknatural', 'necksharp'],
       faces: ['oval', 'round', 'long'], hair: ['straight', 'wavy', 'curly', 'coily'], len: ['short', 'medium', 'long'], time: ['2to5', '5to15'],
       why: 'Fuller growth covers a soft jawline, and the fade keeps it from looking heavy at the cheeks.',
       say: 'Leave the length, just even it out. Fade the sideburns into the beard, round the corners, and line the cheek but keep it natural. No sharp line.',
@@ -162,6 +194,7 @@
     },
     {
       id: 'stubble', name: 'Stubble, sharp lines', service: 'beard', img: 'img/stubble.jpg', overlay: 'stubble', family: 'beard-short',
+      blen: ['clean', 'stubble'], grow: ['patchy', 'even', 'strong'], line: ['cheekhigh', 'necksharp'],
       faces: ['oval', 'square', 'heart'], hair: ['straight', 'wavy', 'curly'], len: ['buzz', 'short', 'medium'], time: ['under2'],
       why: 'A three-day shadow with a clean outline reads as groomed rather than unshaven.',
       say: 'Trim everything to a two, line the cheeks and the neck sharp, and shape the moustache so it does not sit on the lip.',
@@ -169,6 +202,7 @@
     },
     {
       id: 'beardfade', name: 'Tapered beard fade', service: 'beard', img: 'img/beardfade.jpg', overlay: 'beardfade', family: 'beard-full',
+      blen: ['stubble', 'short', 'full'], grow: ['patchy', 'even', 'strong'], line: ['cheeknatural', 'necksharp'],
       faces: ['round', 'square', 'long'], hair: ['straight', 'wavy', 'curly', 'coily'], len: ['short', 'medium', 'long'], time: ['2to5', '5to15'],
       why: 'The fade from skin to beard connects the sides and the beard into one shape instead of two separate halves.',
       say: 'Fade the sideburns down into the beard, keep the chin fuller than the cheeks, and line the neck in a curve, not straight across.',
@@ -211,6 +245,11 @@
     SALON: SALON,
     SERVICES: SERVICES,
     QUESTIONS: QUESTIONS,
+    BEARD_QUESTIONS: BEARD_QUESTIONS,
+    BEARD_LENGTHS: BEARD_LENGTHS,
+    BEARD_GROWTH: BEARD_GROWTH,
+    BEARD_LINES: BEARD_LINES,
+    questionsFor: questionsFor,
     LENGTHS: LENGTHS,
     HAIR_TYPES: HAIR_TYPES,
     FACES: FACES,
