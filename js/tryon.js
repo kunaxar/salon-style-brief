@@ -147,11 +147,12 @@
         styleId: state.styleId,
         face: state.face
       };
+      const sil = silhouette();
       const shaped = (window.SB_HAIR.applyShape && state.face)
-        ? window.SB_HAIR.applyShape(state.base, SIZE, Object.assign({ maskCanvas: silhouette() }, pass)).catch(function () { return null; })
+        ? window.SB_HAIR.applyShape(state.base, SIZE, Object.assign({ maskCanvas: sil }, pass)).catch(function () { return null; })
         : Promise.resolve(null);
       shaped.then(function (sh) {
-        return sh || window.SB_HAIR.apply(state.base, SIZE, pass);
+        return sh || window.SB_HAIR.apply(state.base, SIZE, Object.assign({ maskCanvas: sil }, pass));
       }).then(function (r) {
         state.applied = r.canvas;
         state.appliedKey = key;
