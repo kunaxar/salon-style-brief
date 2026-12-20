@@ -670,7 +670,7 @@
               '<span class="nm">' + s.name + '</span></button>';
           }).join('') + '</div>' +
           '<p class="tiny center" id="tryon-status" style="margin-top:6px">Placing the style over your head…</p>' +
-          '<p class="tiny center" style="margin-top:4px;opacity:.8">The colour and texture are painted into your own hair, so the hairline and edges are yours. The cut\'s shape is in the style photos, and your barber has the final say.</p>' +
+          '<p class="tiny center" id="tryon-note" style="margin-top:4px;opacity:.8">The colour and texture are painted into your own hair, so the hairline and edges are yours. The cut\'s shape is in the style photos, and your barber has the final say.</p>' +
           '<p class="tiny center" style="margin-top:2px;opacity:.8">This is the front only. One photo cannot show the sides or the back, so your barber shapes those.</p>'
         : '') +
       '</div>' +
@@ -704,6 +704,10 @@
           if (lede && st === 'done') lede.textContent = mode === 'outline'
             ? 'The shape of the cut, drawn on your photo. The light here was too dim to paint the hair in.'
             : 'The style is painted into your own hair. Style off shows your photo as it is.';
+          const noteEl = document.getElementById('tryon-note');
+          if (noteEl) noteEl.textContent = mode === 'outline'
+            ? 'The light here was too dim to paint the colour and texture in, so the shape is drawn on your photo instead. The cut itself is in the style photos, and your barber has the final say.'
+            : 'The colour and texture are painted into your own hair, so the hairline and edges are yours. The cut\'s shape is in the style photos, and your barber has the final say.';
           if (!statusEl) return;
           statusEl.textContent = st === 'done'
             ? (mode === 'outline'
