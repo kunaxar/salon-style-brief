@@ -148,17 +148,24 @@
         face: state.face
       };
       const sil = silhouette();
+      const styleSrc = (window.SB_DATA && window.SB_DATA.style(state.styleId) || {}).img || null;
+      /* the cut's own shape on this head, when the style's photo can be read */
+      const cut = (window.SB_HAIR.outlineFor && styleSrc)
+        ? window.SB_HAIR.outlineFor(state.base, SIZE, { styleImg: styleSrc }).catch(function () { return null; })
+        : Promise.resolve(null);
       const shaped = (window.SB_HAIR.applyShape && state.face)
         ? window.SB_HAIR.applyShape(state.base, SIZE, Object.assign({ maskCanvas: sil }, pass)).catch(function () { return null; })
         : Promise.resolve(null);
       shaped.then(function (sh) {
-        return sh || window.SB_HAIR.apply(state.base, SIZE, Object.assign({ maskCanvas: sil }, pass));
+        return sh || cut;
+      }).then(function (r) {
+        return r || window.SB_HAIR.apply(state.base, SIZE, Object.assign({ maskCanvas: sil }, pass));
       }).then(function (r) {
         state.applied = r.canvas;
         state.appliedKey = key;
         state.applying = false;
         draw();
-        if (opts.onApplied) opts.onApplied('done', (r && r.mode) || 'shape');
+        if (opts.onApplied) opts.onApplied('done', (r && r.mode) || 'shape', { capped: !!(r && r.capped), overlap: r && r.overlap });
       }).catch(function (e) {
         state.applied = null;
         state.applying = false;
