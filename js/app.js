@@ -637,9 +637,9 @@
     if (!have || !st || !st.len || !st.len.length) return '';
     const order = D.LENGTHS.map(function (l) { return l.id; });
     const rank = function (id) { return order.indexOf(id); };
-    const haveLabel = labelOf(D.LENGTHS, have);
+    const haveLabel = String(labelOf(D.LENGTHS, have)).toLowerCase();
     const need = st.len.slice().sort(function (a, b) { return rank(a) - rank(b); })[0];
-    const needLabel = labelOf(D.LENGTHS, need);
+    const needLabel = String(labelOf(D.LENGTHS, need)).toLowerCase();
     const gap = rank(need) - rank(have);
     if (gap === 0) return 'You have ' + haveLabel + '. This cut needs ' + needLabel + ', so nothing has to grow in.';
     if (gap > 0) {
@@ -666,8 +666,8 @@
         (lengthLine(chosen) ? '<p style="margin-top:12px;font-size:15px;line-height:1.5">' + lengthLine(chosen) + '</p>' : '') +
         '<p class="tiny center" style="margin-top:8px;opacity:.8">The cut itself is in the style photos, and your barber has the final say.</p>' +
         '<p class="tiny center" style="margin-top:2px;opacity:.8">This is the front only. One photo cannot show the sides or the back, so your barber shapes those.</p>' +
-        '<div class="stylerow">' + styles.map(function (s) {
-          return '<button class="styleswatch ' + (s.id === chosen ? 'sel' : '') + '" data-act="tryon-style" data-id="' + s.id + '">' +
+        '<div class="stylerow" style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;overflow:visible">' + styles.map(function (s) {
+          return '<button class="styleswatch ' + (s.id === chosen ? 'sel' : '') + '" style="width:auto;min-width:0" data-act="tryon-style" data-id="' + s.id + '">' +
             '<span class="prev"><img src="' + s.img + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block"></span>' +
             '<span class="nm">' + s.name + '</span></button>';
         }).join('') + '</div>' +
