@@ -157,8 +157,38 @@
     { key: 'line', title: 'Where do you want the lines?', sub: 'The cheek and the neck decide how the beard reads.', options: BEARD_LINES, cols: 2 }
   ];
 
+
+  const COLOUR_GREY = [
+    { id: 'none', label: 'No grey', sub: 'Still fully dark' },
+    { id: 'some', label: 'A little grey', sub: 'Temples or sides' },
+    { id: 'half', label: 'Half and half', sub: 'Evenly mixed' },
+    { id: 'most', label: 'Mostly grey', sub: 'More grey than dark' }
+  ];
+
+  const COLOUR_HISTORY = [
+    { id: 'never', label: 'Never coloured', sub: 'First time' },
+    { id: 'box', label: 'Box dye at home', sub: 'From a packet' },
+    { id: 'salon', label: 'Salon colour before', sub: 'Done in a chair' },
+    { id: 'unsure', label: 'Not sure', sub: 'Cannot remember' }
+  ];
+
+  const COLOUR_TARGET = [
+    { id: 'cover', label: 'Cover the grey', sub: 'One even shade' },
+    { id: 'blend', label: 'Blend it in', sub: 'Soften, do not hide' },
+    { id: 'darker', label: 'Go darker', sub: 'Deepen the shade' },
+    { id: 'brighter', label: 'Lighter or brighter', sub: 'Lift or add tone' }
+  ];
+
+  const COLOUR_QUESTIONS = [
+    { key: 'cgrey', title: 'How much grey do you have?', sub: 'This decides whether it gets covered or blended.', options: COLOUR_GREY, cols: 2 },
+    { key: 'chist', title: 'Have you coloured it before?', sub: 'Old colour changes what a salon can do in one visit.', options: COLOUR_HISTORY, cols: 2 },
+    { key: 'ctarget', title: 'What do you want from the colour?', sub: 'Pick the one that matters most.', options: COLOUR_TARGET, cols: 2 }
+  ];
+
   function questionsFor(service) {
-    return service === 'beard' ? BEARD_QUESTIONS : QUESTIONS;
+    if (service === 'beard') return BEARD_QUESTIONS;
+    if (service === 'colour') return COLOUR_QUESTIONS;
+    return QUESTIONS;
   }
 
   /* ---- style library ---- */
@@ -252,28 +282,32 @@
       tags: {}
     },
     {
-      id: 'global', name: 'All-over colour', service: 'colour', img: 'img/global.jpg', overlay: 'crop', hairColor: '#2a1f18', family: 'colour-even',
+      id: 'global', name: 'All-over colour', service: 'colour',
+      cgrey: ['some', 'half', 'most'], ctarget: ['cover', 'darker'], chist: ['never', 'box', 'salon', 'unsure'], img: 'img/global.jpg', overlay: 'crop', hairColor: '#2a1f18', family: 'colour-even',
       faces: ['oval', 'round', 'square', 'heart', 'long'], hair: ['straight', 'wavy', 'curly', 'coily'], len: ['buzz', 'short', 'medium', 'long'], time: ['under2', '2to5', '5to15', 'whatever'],
       why: 'One even tone covers the grey and makes the cut look fresher, with no visible regrowth line at the roots.',
       say: 'Match my natural shade, one level darker at the roots so the regrowth does not show. No red in it, keep it neutral.',
       tags: {}
     },
     {
-      id: 'greyblend', name: 'Grey blending', service: 'colour', img: 'img/greyblend.jpg', overlay: 'fade', hairColor: '#4a4a4c', family: 'colour-blend',
+      id: 'greyblend', name: 'Grey blending', service: 'colour',
+      cgrey: ['some', 'half', 'most'], ctarget: ['blend'], chist: ['never', 'salon', 'unsure'], img: 'img/greyblend.jpg', overlay: 'fade', hairColor: '#4a4a4c', family: 'colour-blend',
       faces: ['oval', 'round', 'square', 'heart', 'long'], hair: ['straight', 'wavy', 'curly'], len: ['buzz', 'short', 'medium'], time: ['under2', '2to5'],
       why: 'Softening the grey keeps the character of it but takes away the patchy look at the temples.',
       say: 'Do not cover the grey, blend it. Take the temples and the sides down a shade so it looks even, and leave the top mostly as it is.',
       tags: {}
     },
     {
-      id: 'highlights', name: 'Subtle highlights', service: 'colour', img: 'img/highlights.jpg', overlay: 'quiff', hairColor: '#6b4426', family: 'colour-light',
+      id: 'highlights', name: 'Subtle highlights', service: 'colour',
+      cgrey: ['none', 'some'], ctarget: ['brighter'], chist: ['never', 'salon', 'box'], img: 'img/highlights.jpg', overlay: 'quiff', hairColor: '#6b4426', family: 'colour-light',
       faces: ['oval', 'round', 'long'], hair: ['straight', 'wavy', 'curly'], len: ['short', 'medium', 'long'], time: ['2to5', '5to15'],
       why: 'Fine pieces through the top add depth, so the hair stops looking flat under salon light.',
       say: 'Fine highlights through the top only, one shade lighter than my base, not blonde. Keep the sides dark so it does not look striped.',
       tags: { flat: 1 }
     },
     {
-      id: 'fashion', name: 'Bold colour on top', service: 'colour', img: 'img/fashion.jpg', overlay: 'curlytop', hairColor: '#2f6f6a', family: 'colour-bold',
+      id: 'fashion', name: 'Bold colour on top', service: 'colour',
+      cgrey: ['none', 'some', 'half'], ctarget: ['brighter'], chist: ['never', 'salon', 'box'], img: 'img/fashion.jpg', overlay: 'curlytop', hairColor: '#2f6f6a', family: 'colour-bold',
       faces: ['oval', 'round', 'square'], hair: ['straight', 'wavy', 'curly', 'coily'], len: ['short', 'medium'], time: ['5to15', 'whatever'],
       why: 'One strong tone on top with the sides left dark reads deliberate rather than loud.',
       say: 'Colour the top only, keep the sides dark, and go one shade lighter than the swatch. I want it to look worn in, not freshly painted.',
@@ -293,6 +327,10 @@
     BEARD_GROWTH: BEARD_GROWTH,
     BEARD_LINES: BEARD_LINES,
     questionsFor: questionsFor,
+    COLOUR_QUESTIONS: COLOUR_QUESTIONS,
+    COLOUR_GREY: COLOUR_GREY,
+    COLOUR_HISTORY: COLOUR_HISTORY,
+    COLOUR_TARGET: COLOUR_TARGET,
     BEARD_DISLIKES: BEARD_DISLIKES,
     COLOUR_DISLIKES: COLOUR_DISLIKES,
     dislikesFor: dislikesFor,
