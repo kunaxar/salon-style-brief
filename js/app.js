@@ -608,7 +608,7 @@
       if (!draft.answers.len) draft.readEdit = 'len';
       else if (!draft.answers.face) draft.readEdit = 'face';
       else if (!draft.answers.hair) draft.readEdit = 'hair';
-      draft.read = { len: res.len, hair: res.hair, face: res.face, coverage: res.coverage, lenConfidence: res.lenConfidence || 0, lenReason: res.lenReason || null,
+      draft.read = { len: res.len, hair: res.hair, face: res.face, beard: res.beard || null, coverage: res.coverage, lenConfidence: res.lenConfidence || 0, lenReason: res.lenReason || null,
                      faceConfidence: res.faceConfidence || 0, hairConfidence: res.hairConfidence || 0 };
       draft.readShot = res.preview || draft.readShot || null;
       draft.readFail = null;
